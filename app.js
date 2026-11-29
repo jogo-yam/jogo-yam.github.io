@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 143;
+const VERSAO = 144;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -1761,8 +1761,81 @@ function textoDoPrazo(prazo, agora = Date.now()) {
   return "falta menos de 1 hora";
 }
 
-// Some com o "voltar para a sala" das partidas daquela sala (ela fechou, ou a
-// partida seguiu sem você): a partida fica no histórico, para terminar sozinho.
+// Sala que expirou (passou o prazo de 3 dias e foi apagada): a partida pela
+// metade fica no histórico, mas não dá mais para terminar, nem com os outros
+// nem sozinho.
+const PRAZO_SALA = 3 * 24 * 60 * 60 * 1000;
+const AVISO_SALA_EXPIROU = codigo => [codigo ? `A sala ${codigo} expirou` : "A sala expirou",
+  "A partida ficou no histórico, mas não dá mais para terminar."];
+
+function salaExpirou(p, agora = Date.now()) {
+  if (!p || partidaTerminada(p)) return false;
+  if (p.salaExpirou) return true;
+  if (!p.codigoSala) return false;
+  const prazo = p.jeitoSala && p.jeitoSala.prazo;
+  if (typeof prazo === "number" && Number.isFinite(prazo)) return prazo <= agora;
+  // (de antes de a sala guardar o prazo: ela foi criada antes de a partida ir para o histórico)
+  const desde = new Date(p.data).getTime();
+  return Number.isFinite(desde) && agora - desde > PRAZO_SALA;
+}
+
+// A tabela de agora é de uma sala que expirou (e você não está nela)?
+function tabelaExpirada(agora = Date.now()) {
+  if (window.familia && familia.ativa()) return false;
+  if (!partidaTemValores(state) || partidaCompleta()) return false;
+  const daSala = salaDaTabela();
+  if (!daSala) return false;
+  const entrada = entradaDaPartidaAtual();
+  if (entrada && entrada.salaExpirou) return true;
+  const prazo = daSala.jeito && daSala.jeito.prazo;
+  if (typeof prazo === "number" && Number.isFinite(prazo)) return prazo <= agora;
+  return typeof daSala.em === "number" && agora - daSala.em > PRAZO_SALA;
+}
+
+// Tira da tela a tabela de uma sala que expirou: ela vai para o histórico
+// (marcada, sem dar para terminar) e entra uma tabela nova. Devolve o código da
+// sala, ou null se não era o caso.
+function arquivarTabelaExpirada(forcar = false) {
+  if (!forcar && !tabelaExpirada()) return null;
+  const daSala = salaDaTabela();
+  if (!daSala) return null;
+  if (!partidaTemValores(state) || partidaCompleta()) { marcarSalaDaTabela(null); return null; }
+  salvarPartidaAtual(); // (com o código da sala, para mostrar no histórico)
+  const entrada = entradaDaPartidaAtual();
+  if (entrada) { entrada.salaExpirou = true; salvarHistorico(); }
+  comecarNovaPartida();
+  return daSala.codigo;
+}
+
+// A sala não existe mais (voltarParaSala não achou): as partidas dela ficam
+// marcadas e, se a tabela de agora é dela, vai para o histórico.
+function marcarSalaExpirada(codigo) {
+  let mudou = false;
+  for (const p of historico) {
+    if (p.codigoSala === codigo && !partidaTerminada(p) && !p.salaExpirou) { p.salaExpirou = true; mudou = true; }
+  }
+  if (mudou) salvarHistorico();
+  const daTabela = salaDaTabela();
+  if (daTabela && daTabela.codigo === codigo) arquivarTabelaExpirada(true);
+  if (typeof atualizarInicio === "function") atualizarInicio();
+}
+
+// Ao abrir o app, ao voltar para ele e ao tentar marcar uma casa: a tabela de
+// uma sala que expirou não fica na tela.
+function conferirTabelaExpirada() {
+  const codigo = arquivarTabelaExpirada();
+  if (!codigo) return false;
+  ultimoAviso = Date.now();
+  mostrarLegenda(AVISO_SALA_EXPIROU(codigo));
+  return true;
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && conferirTabelaExpirada()) atualizarInicio();
+});
+
+// Some com o "voltar para a sala" das partidas daquela sala (os outros já
+// terminaram, ou a partida seguiu sem você): a partida fica no histórico, para
+// terminar sozinho.
 function esquecerSala(codigo) {
   const daTabela = salaDaTabela();
   if (daTabela && daTabela.codigo === codigo) marcarSalaDaTabela(null);
@@ -2070,6 +2143,7 @@ function voltarParaPrincipal() {
 // ---------- tela inicial ----------
 
 function atualizarInicio() {
+  conferirTabelaExpirada();
   const nome = nomeJogador;
   document.getElementById("inicio-ola").textContent = nome ? `Olá, ${nome}!` : "Bora jogar?";
 
@@ -2147,6 +2221,11 @@ document.addEventListener("paste", evento => {
 async function continuarPartida(id) {
   const p = historico.find(x => x.id === id);
   if (!p || partidaTerminada(p)) return;
+  if (salaExpirou(p)) {
+    ultimoAviso = Date.now();
+    mostrarLegenda(AVISO_SALA_EXPIROU(p.codigoSala));
+    return;
+  }
   if (p.id !== partidaSalvaId || !partidaTemValores(state)) {
     const naSala = window.familia && familia.ativa();
     if (naSala) {
@@ -2177,7 +2256,7 @@ function continuarPartidaAberta() {
 function partidaParaTerminar() {
   const limite = Date.now() - 3 * 24 * 60 * 60 * 1000;
   const aberta = p => (p.jeitoSala && p.jeitoSala.prazo ? !!textoDoPrazo(p.jeitoSala.prazo) : new Date(p.data).getTime() > limite);
-  return historico.find(p => p.codigoSala && !partidaTerminada(p) && p.id !== partidaSalvaId && aberta(p)) || null;
+  return historico.find(p => p.codigoSala && !partidaTerminada(p) && p.id !== partidaSalvaId && aberta(p) && !salaExpirou(p)) || null;
 }
 
 // Partidas em pausa: as que ficaram pela metade no histórico (menos a tabela de
@@ -2188,8 +2267,9 @@ const pausaEsquecida = (p, agora = Date.now()) =>
   !(p.codigoSala && p.jeitoSala && p.jeitoSala.prazo && textoDoPrazo(p.jeitoSala.prazo)) &&
   agora - new Date(p.data).getTime() > PAUSA_ESQUECIDA;
 
+// (a de uma sala que expirou não conta: não dá mais para terminar)
 function partidasEmPausa() {
-  return historico.filter(p => !partidaTerminada(p) && p.id !== partidaSalvaId && !pausaEsquecida(p));
+  return historico.filter(p => !partidaTerminada(p) && p.id !== partidaSalvaId && !pausaEsquecida(p) && !salaExpirou(p));
 }
 
 // No histórico: tira de uma vez as partidas em pausa esquecidas.
@@ -2254,13 +2334,21 @@ function abrirHistorico() {
     document.getElementById("recorde").textContent = recorde;
     document.getElementById("media").textContent = media;
 
-    // as em pausa vão em cima (dá para continuar qualquer uma); depois as terminadas
-    const emPausa = historico.filter(p => !partidaTerminada(p));
-    const ordem = emPausa.length ? [...emPausa, ...historico.filter(p => partidaTerminada(p))] : historico;
+    // as em pausa vão em cima (dá para continuar qualquer uma); depois as de
+    // sala que expirou (não dá mais para terminar) e as terminadas
+    const pelaMetade = historico.filter(p => !partidaTerminada(p));
+    const grupos = [
+      ["Em pausa", pelaMetade.filter(p => !salaExpirou(p))],
+      ["Sala expirou", pelaMetade.filter(p => salaExpirou(p))],
+      ["Terminadas", historico.filter(p => partidaTerminada(p))]
+    ].filter(([, lista]) => lista.length);
+    const ordem = grupos.flatMap(([, lista]) => lista);
+    const titulos = new Map(); // onde começa cada grupo -> título
+    if (pelaMetade.length) grupos.reduce((i, [titulo, lista]) => { titulos.set(i, titulo); return i + lista.length; }, 0);
     ordem.forEach((partida, i) => {
-      if (emPausa.length && (i === 0 || i === emPausa.length)) {
-        const titulo = elemento("li", "titulo-historico", i === 0 ? "Em pausa" : "Terminadas");
-        const esquecidas = i === 0 ? emPausa.filter(p => p.id !== partidaSalvaId && pausaEsquecida(p)).length : 0;
+      if (titulos.has(i)) {
+        const titulo = elemento("li", "titulo-historico", titulos.get(i));
+        const esquecidas = i === 0 ? pelaMetade.filter(p => p.id !== partidaSalvaId && pausaEsquecida(p)).length : 0;
         if (esquecidas) {
           const limpar = elemento("button", "link limpar-pausas", `Excluir ${esquecidas === 1 ? "a antiga" : `as ${esquecidas} antigas`}`);
           limpar.type = "button";
@@ -2305,7 +2393,8 @@ function abrirHistorico() {
       // pela metade: no lugar da média e do recorde, quantas casas já foram
       const terminada = partidaTerminada(partida);
       if (!terminada) botao.classList.add("em-pausa");
-      const prazo = !terminada && partida.codigoSala && textoDoPrazo(partida.jeitoSala && partida.jeitoSala.prazo);
+      const expirou = !terminada && salaExpirou(partida);
+      const prazo = !terminada && !expirou && partida.codigoSala && textoDoPrazo(partida.jeitoSala && partida.jeitoSala.prazo);
       if (terminada) comparar.append(barra, doRecorde);
       else comparar.append(elemento("span", "casas-feitas",
         `${casasMarcadas(partida.valores)} de ${LINHAS_JOGO.length * 4} casas${prazo ? ` · a sala fecha em ${prazo.replace(/^faltam? /, "")}` : ""}`));
@@ -2313,10 +2402,11 @@ function abrirHistorico() {
       const esquerda = elemento("span", "item-info");
       esquerda.appendChild(data);
       if (!terminada) {
-        // etiqueta: dá para continuar (o prazo da sala vai na linha de baixo)
-        const etiqueta = elemento("small", "pela-metade");
-        etiqueta.innerHTML = icone("ampulheta");
-        etiqueta.append(partida.id === partidaSalvaId ? "na tabela agora" : "em pausa");
+        // etiqueta: dá para continuar (o prazo da sala vai na linha de baixo),
+        // ou a sala expirou e não dá mais
+        const etiqueta = elemento("small", expirou ? "pela-metade expirou" : "pela-metade");
+        etiqueta.innerHTML = icone(expirou ? "cadeado" : "ampulheta");
+        etiqueta.append(expirou ? "sala expirou" : partida.id === partidaSalvaId ? "na tabela agora" : "em pausa");
         esquerda.appendChild(etiqueta);
       }
       if (partida.sala) {
@@ -2419,13 +2509,17 @@ function abrirPartida(id) {
   document.getElementById("ver-podio-partida").hidden = !(partidaAberta.sala && partidaAberta.sala.podio);
   // só partida que ficou pela metade sai do histórico; terminada fica (recorde, ranking, estatísticas)
   document.getElementById("excluir-partida").hidden = partidaTerminada(partidaAberta);
-  // pela metade: dá para continuar (e voltar para a sala, se era de uma)
-  document.getElementById("continuar-partida").hidden = partidaTerminada(partidaAberta);
-  const prazo = !partidaTerminada(partidaAberta) && partidaAberta.codigoSala &&
+  // pela metade: dá para continuar (e voltar para a sala, se era de uma),
+  // menos se a sala expirou
+  const expirou = salaExpirou(partidaAberta);
+  document.getElementById("continuar-partida").hidden = partidaTerminada(partidaAberta) || expirou;
+  const prazo = !partidaTerminada(partidaAberta) && !expirou && partidaAberta.codigoSala &&
     textoDoPrazo(partidaAberta.jeitoSala && partidaAberta.jeitoSala.prazo);
   const avisoPrazo = document.getElementById("prazo-partida");
-  avisoPrazo.hidden = !prazo;
-  if (prazo) avisoPrazo.textContent = `Sala ${partidaAberta.codigoSala} · ${prazo} para terminar com os outros`;
+  avisoPrazo.hidden = !prazo && !expirou;
+  avisoPrazo.classList.toggle("expirou", expirou);
+  if (expirou) avisoPrazo.textContent = `${partidaAberta.codigoSala ? `A sala ${partidaAberta.codigoSala}` : "A sala"} expirou · não dá mais para terminar`;
+  else if (prazo) avisoPrazo.textContent = `Sala ${partidaAberta.codigoSala} · ${prazo} para terminar com os outros`;
   const tbody = document.getElementById("tableBody-partida");
   montarTabela(tbody, partidaAberta.valores, false);
   atualizarTotais(tbody, document.getElementById("total-geral-partida"), partidaAberta.valores);
@@ -5004,6 +5098,7 @@ function podeDesfazerNaSala() {
 
 // Tabela e dados só na sua vez (fora de sala, ou sala livre, sempre pode).
 function podeJogarAgora() {
+  if (conferirTabelaExpirada()) return false;
   if (!window.familia || !familia.ativa() || familia.podeJogar()) return true;
   ultimoAviso = Date.now();
   mostrarLegenda(familia.porQueNaoPode());

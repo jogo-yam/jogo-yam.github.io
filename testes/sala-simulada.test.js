@@ -476,3 +476,28 @@ test("sala simulada: partida em pausa de antes (sem os nomes) busca com quem era
   assert.equal(bia.rodar('textoComQuem({ jogadoresSala: ["Ana", "Bia", "Caio", "Dani", "Eva"] })'), "com Ana, Bia, Caio e mais 2");
   assert.equal(bia.rodar('textoComQuem({ jogadoresSala: ["Ana", "Bia", "Caio", "Dani"] })'), "com Ana, Bia, Caio e Dani");
 });
+
+test("sala simulada: a sala expirou com Bia em pausa: a partida dela não dá mais para terminar", async () => {
+  const banco = new Banco();
+  const { codigo, ana, bia } = await salaComTres(banco);
+  ana.marcar("0-0", 3);
+  await assentar();
+  bia.marcar("0-0", 2);
+  await assentar();
+  bia.responder(true); // Sair → Pausar
+  await bia.rodar("novoJogo()");
+  await assentar();
+  const id = bia.rodar(`historico.find(p => p.codigoSala === "${codigo}").id`);
+  delete banco.arvore.partidas[codigo]; // passou o prazo: o servidor apagou a sala
+
+  bia.rodar("window.scrollTo = () => {}");
+  await bia.rodar(`continuarPartida(${id})`);
+  await assentar();
+  assert.ok(bia.legendas.some(([t]) => t === `A sala ${codigo} expirou`), "avisa que expirou");
+  assert.equal(bia.rodar("casasMarcadas()"), 0, "a tabela da sala não fica na tela");
+  assert.equal(bia.rodar(`historico.find(p => p.id === ${id}).salaExpirou`), true);
+  assert.equal(bia.rodar(`historico.find(p => p.id === ${id}).codigoSala`), codigo, "continua dizendo de que sala era");
+  assert.equal(bia.rodar("partidasEmPausa().length"), 0, "não chama mais no início");
+  await bia.rodar(`continuarPartida(${id})`);
+  assert.equal(bia.rodar("casasMarcadas()"), 0, "tentar de novo não traz a tabela");
+});

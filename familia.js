@@ -348,11 +348,18 @@ async function voltarParaSala(codigo) {
     mostrarLegenda(["A partida continuou sem você", "Termine a sua tabela aqui, sozinho."]);
     return;
   }
-  if (!sala || !sala.criador || sala.revelada || sala.encerrada) {
+  if (!sala || !sala.criador) {
+    // a sala expirou (passou o prazo e foi apagada): a partida não dá mais para terminar
+    marcarSalaExpirada(codigo);
+    ultimoAviso = Date.now();
+    mostrarLegenda(AVISO_SALA_EXPIROU(codigo));
+    abrirHistorico(); // lá ela aparece com o cadeado
+    return;
+  }
+  if (sala.revelada || sala.encerrada) {
     esquecerSala(codigo);
     ultimoAviso = Date.now();
-    mostrarLegenda([`A sala ${codigo} fechou`,
-      sala && (sala.revelada || sala.encerrada) ? "Os outros já terminaram. Termine a sua aqui, sozinho." : "Termine a sua tabela aqui, sozinho."]);
+    mostrarLegenda([`A sala ${codigo} fechou`, "Os outros já terminaram. Termine a sua aqui, sozinho."]);
     return;
   }
   abrir("entrar");

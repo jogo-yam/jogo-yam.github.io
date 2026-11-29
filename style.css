@@ -3583,6 +3583,7 @@ td.mudou { animation: mudou 0.7s ease-out; }
 .continuar-partida[hidden] { display: none; }
 .prazo-partida { margin: 12px 0 0; text-align: center; font-size: 14px; font-weight: 700; color: var(--acento); }
 .prazo-partida[hidden] { display: none; }
+.prazo-partida.expirou { color: var(--texto-suave); }
 
 /* sala pausada: quanto falta para a sala fechar, e quem ainda não voltou */
 .sala-espera-prazo {
@@ -3613,6 +3614,8 @@ td.mudou { animation: mudou 0.7s ease-out; }
 }
 .pela-metade .icone { width: 12px; height: 12px; margin: 0; flex: none; color: var(--foco); }
 :root[data-theme="light"] .pela-metade .icone { color: #9a6a00; }
+.pela-metade.expirou { background: color-mix(in srgb, var(--texto-suave) 18%, transparent); color: var(--texto-suave); }
+.pela-metade.expirou .icone, :root[data-theme="light"] .pela-metade.expirou .icone { color: var(--texto-suave); }
 .casas-feitas { font-size: 12px; color: var(--texto-suave); }
 :root[data-letra="grande"] .pela-metade, :root[data-letra="grande"] .casas-feitas { font-size: 14px; }
 .sala-espera-jogadores li.fora .jogador-sala { opacity: 0.45; }
