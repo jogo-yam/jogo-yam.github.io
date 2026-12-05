@@ -314,7 +314,8 @@ test("sala simulada: quem criou continua no tablet e segue no comando (pular, se
   await assentar();
   assert.equal(banco.ler(`partidas/${codigo}/criador`), "uidAnaTablet", "o tablet virou quem criou");
   assert.equal(ana.familia("sessao"), null, "o celular antigo saiu");
-  assert.equal(caio.familia("JSON.stringify(noFinal())"), '{"uidBia":1}', "o pulo da Bia continua valendo");
+  // (no tablet a tabela começa vazia: a casa que Ana marcou no celular fica para o final)
+  assert.equal(caio.familia("JSON.stringify(noFinal())"), '{"uidBia":1,"uidAnaTablet":1}', "o pulo da Bia continua valendo");
   assert.equal(vezEm(caio), "uidCaio");
   assert.equal(vezEm(tablet), "uidCaio");
   // no tablet, Ana pula a vez do Caio (só quem criou pode)
@@ -410,33 +411,46 @@ test("sala simulada: quantas rodadas faltam conta quem está mais atrasado", asy
   assert.equal(ana.rodar("rodadasQueFaltam()"), 51, "para Ana também (ela espera os outros)");
 });
 
+// Nome de usuário com identidade (como quem já tem o app).
+function comId(banco, c, id) {
+  const chave = c.nome.toLowerCase();
+  banco.gravar(c.uid, { [`usuarios/${chave}`]: { dono: c.uid, nome: c.nome, id }, [`identidades/${id}`]: { nome: c.nome, chave } });
+  c.rodar(`localStorage.setItem("yam-usuario", JSON.stringify({ nome: "${c.nome}", chave: "${chave}", codigo: "1234-5678", id: "${id}" }))`);
+}
+
+// a pede, b aceita (pelo app de cada um)
+async function ficarAmigos(a, idA, b, idB) {
+  assert.equal(await a.familia(`pedirAmizade("${idB}", "${b.nome}")`), "pedido");
+  await b.familia(`aceitarAmizade("${idA}")`);
+}
+
 test("sala simulada: convidar quem já tem o app (a pessoa toca em Entrar e cai na sala, sem digitar código)", async () => {
   const banco = new Banco();
-  // nome de usuário com identidade (como quem já tem o app)
-  const comId = (c, id) => {
-    const chave = c.nome.toLowerCase();
-    banco.gravar(c.uid, { [`usuarios/${chave}`]: { dono: c.uid, nome: c.nome, id }, [`identidades/${id}`]: { nome: c.nome, chave } });
-    c.rodar(`localStorage.setItem("yam-usuario", JSON.stringify({ nome: "${c.nome}", chave: "${chave}", codigo: "1234-5678", id: "${id}" }))`);
-  };
+  const comIdAqui = (c, id) => comId(banco, c, id);
   const ana = celular(banco, "uidAna", "Ana");
-  comId(ana, "jana");
+  comIdAqui(ana, "jana");
   const bia = celular(banco, "uidBia", "Bia");
-  comId(bia, "jbia");
+  comIdAqui(bia, "jbia");
   const dani = celular(banco, "uidDani", "Dani");
-  comId(dani, "jdani");
+  comIdAqui(dani, "jdani");
   const eva = celular(banco, "uidEva", "Eva");
-  comId(eva, "jeva");
+  comIdAqui(eva, "jeva");
+  const fabio = celular(banco, "uidFabio", "Fabio");
+  comIdAqui(fabio, "jfabio"); // tem o app, mas não é amigo da Ana
+  await ficarAmigos(ana, "jana", dani, "jdani");
+  await ficarAmigos(eva, "jeva", ana, "jana");
+  await ficarAmigos(ana, "jana", bia, "jbia");
   const codigo = await ana.familia('criar("Ana", "vez", false)');
   await bia.familia(`entrar("${codigo}", "Bia")`);
   await assentar();
 
   await ana.familia("abrirConvites()");
   assert.equal(ana.familia("JSON.stringify(pessoasParaConvidar.map(p => p.nome))"), '["Dani","Eva"]',
-    "a lista: quem tem nome no app, sem Ana (eu) e sem Bia (já está na sala)");
+    "a lista: só os amigos, sem Ana (eu), sem Bia (já está na sala) e sem Fabio (não é amigo)");
   dani.familia("escutarConvites()");
   assert.equal(await ana.familia("convidar(pessoasParaConvidar[0])"), true);
   await assentar(300);
-  assert.equal(dani.perguntas[0], "Ana está te convidando para jogar!");
+  assert.ok(dani.perguntas.includes("Ana está te convidando para jogar!"));
   assert.equal(dani.familia("sessao && sessao.codigo"), codigo, "Dani tocou em Entrar e está na sala");
   assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidDani/nome`), "Dani");
   assert.equal(banco.ler(`convites/jdani/${codigo}`), null, "o convite respondido sai do banco");
@@ -500,4 +514,142 @@ test("sala simulada: a sala expirou com Bia em pausa: a partida dela não dá ma
   assert.equal(bia.rodar("partidasEmPausa().length"), 0, "não chama mais no início");
   await bia.rodar(`continuarPartida(${id})`);
   assert.equal(bia.rodar("casasMarcadas()"), 0, "tentar de novo não traz a tabela");
+});
+
+// Três jogadores jogam uma rodada inteira (cada um marca uma casa, na linha `linha`).
+async function umaRodada({ ana, bia, caio }, linha = 0) {
+  ana.marcar(`${linha}-0`, linha + 1);
+  await assentar();
+  bia.marcar(`${linha}-0`, linha + 1);
+  await assentar();
+  caio.marcar(`${linha}-0`, linha + 1);
+  await assentar();
+}
+
+test("sala simulada: quem chega atrasado e escolhe jogar agora joga as rodadas perdidas na hora", async () => {
+  const banco = new Banco();
+  const sala = await salaComTres(banco);
+  const { codigo, ana, bia } = sala;
+  assert.ok(!bia.perguntas.includes("A partida já começou"), "antes de começar, ninguém pergunta");
+  await umaRodada(sala, 0);
+  await umaRodada(sala, 1);
+  assert.equal(vezEm(ana), "uidAna", "rodada 3: vez de Ana");
+  const dani = celular(banco, "uidDani", "Dani");
+  dani.responder(true); // Jogar agora
+  assert.equal(await dani.familia(`entrar("${codigo}", "Dani")`), true);
+  await assentar();
+  assert.ok(dani.perguntas.includes("A partida já começou"), "perguntou quando jogar as rodadas perdidas");
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidDani/base`), 0, "começa do zero");
+  assert.deepEqual(banco.ler(`partidas/${codigo}/jogadores/uidDani/atraso`), { rodadas: 2, agora: true });
+  assert.equal(vezEm(ana), "uidDani", "a vez vai para Dani");
+  assert.ok(ana.legendas.some(l => l[0] === "Dani entrou na partida" && /agora as 2 rodadas/.test(l[1])), "os outros ficam sabendo");
+  assert.ok(dani.legendas.some(l => l[0] === "Você joga as 2 rodadas que perdeu agora"));
+  assert.deepEqual({ ...ana.familia("noFinal()") }, {}, "nada fica para o final");
+  dani.marcar("0-0", 1);
+  await assentar();
+  assert.equal(vezEm(ana), "uidDani", "uma atrás da outra");
+  dani.marcar("1-0", 2);
+  await assentar();
+  assert.equal(vezEm(ana), "uidAna", "alcançou: a vez volta para a ordem da sala");
+});
+
+test("sala simulada: quem chega atrasado e escolhe o final entra na rodada de agora", async () => {
+  const banco = new Banco();
+  const sala = await salaComTres(banco);
+  const { codigo, ana } = sala;
+  await umaRodada(sala);
+  const dani = celular(banco, "uidDani", "Dani");
+  dani.responder("outro"); // No final
+  await dani.familia(`entrar("${codigo}", "Dani")`);
+  await assentar();
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidDani/base`), 1, "conta como se tivesse jogado a rodada perdida");
+  assert.equal(vezEm(ana), "uidAna", "a vez segue com Ana");
+  assert.equal(ana.familia("noFinal().uidDani"), 1, "Dani joga 1 vez no final");
+  assert.ok(ana.legendas.some(l => l[0] === "Dani entrou na partida" && /a que perdeu no final/.test(l[1])));
+  assert.ok(dani.legendas.some(l => l[0] === "Você entrou na rodada de agora"));
+});
+
+test("sala simulada: Cancelar na pergunta do atraso não entra (nem segura o nome na sala)", async () => {
+  const banco = new Banco();
+  const sala = await salaComTres(banco);
+  const { codigo } = sala;
+  await umaRodada(sala);
+  const dani = celular(banco, "uidDani", "Dani");
+  dani.responder(false); // Cancelar
+  await assert.rejects(dani.familia(`entrar("${codigo}", "Dani")`), e => e.cancelado === true);
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidDani`), null);
+  assert.equal(banco.ler(`partidas/${codigo}/nomes/dani`), null);
+  assert.equal(dani.familia("sessao"), null);
+});
+
+test("sala simulada: sala sem vez não pergunta do atraso", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  const codigo = await ana.familia('criar("Ana", "livre", false)');
+  const bia = celular(banco, "uidBia", "Bia");
+  await bia.familia(`entrar("${codigo}", "Bia")`);
+  await assentar();
+  await ana.familia("comecarPartida()");
+  await assentar();
+  ana.marcar("0-0", 3);
+  bia.marcar("0-0", 2);
+  await assentar();
+  const caio = celular(banco, "uidCaio", "Caio");
+  await caio.familia(`entrar("${codigo}", "Caio")`);
+  assert.ok(!caio.perguntas.includes("A partida já começou"));
+  assert.deepEqual({ ...ana.familia("noFinal()") }, {}, "sem vez, ninguém fica devendo");
+});
+
+test("sala simulada: amigos — pedir pelo nome, aceitar, ranking só com amigos e desfazer", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const dani = celular(banco, "uidDani", "Dani");
+  comId(banco, dani, "jdani");
+  const eva = celular(banco, "uidEva", "Eva");
+  comId(banco, eva, "jeva");
+  dani.familia("escutarAmizades()");
+  await assentar();
+
+  // pelo nome de usuário (com acento e maiúscula diferentes)
+  await assert.rejects(ana.familia('pedirAmizadePeloNome("Zé Ninguém")'), /Ninguém usa o nome/);
+  const r = await ana.familia('pedirAmizadePeloNome("  dani ")');
+  assert.deepEqual({ ...r }, { resultado: "pedido", nome: "Dani" });
+  assert.equal(banco.ler("pedidosAmizade/jdani/jana/nome"), "Ana");
+  assert.equal(ana.familia("pedidosFeitos().length"), 1, "Ana vê que está esperando");
+  await assentar(300);
+  assert.ok(dani.perguntas.includes("Ana quer ser seu amigo"), "Dani recebe a pergunta");
+  assert.equal(banco.ler("amigos/jdani/jana"), true, "Dani aceitou: os dois lados");
+  assert.equal(banco.ler("amigos/jana/jdani"), true);
+  assert.equal(banco.ler("pedidosAmizade/jdani/jana"), null, "o pedido sai");
+  assert.equal(ana.familia("pedidosFeitos().length"), 0, "virou amigo: some da espera");
+
+  // Eva já tinha pedido: quando Ana pede de volta, viram amigos na hora
+  await eva.familia('pedirAmizade("jana", "Ana")');
+  assert.equal(await ana.familia('pedirAmizade("jeva", "Eva")'), "amigos");
+  assert.equal(banco.ler("amigos/jeva/jana"), true);
+
+  // ranking: só eu e os amigos
+  const linha = (nome, total, id) => ({ nome, total, data: "2026-12-01", soSala: true, id });
+  banco.gravar("admin", {
+    "ranking/ana": linha("Ana", 250, "jana"), "ranking/dani": linha("Dani", 300, "jdani"),
+    "ranking/eva": linha("Eva", 200, "jeva"), "ranking/zeca": linha("Zeca", 400, "jzeca")
+  });
+  const ranking = await ana.familia("lerRanking()");
+  assert.deepEqual([...ranking.map(x => x.nome)].sort(), ["Ana", "Dani", "Eva"], "sem o Zeca (não é amigo)");
+  assert.equal(ranking.soAmigos, true);
+  assert.equal(ranking.amigos, 2);
+
+  // desfazer: some dos dois lados
+  await ana.familia('desfazerAmizade("jdani")');
+  assert.equal(banco.ler("amigos/jana/jdani"), null);
+  assert.equal(banco.ler("amigos/jdani/jana"), null);
+  assert.deepEqual([...(await ana.familia("lerRanking()")).map(x => x.nome)].sort(), ["Ana", "Eva"]);
+
+  // recusar: o pedido sai e não vira amigo
+  dani.responder("outro"); // Recusar
+  await ana.familia('pedirAmizade("jdani", "Dani")');
+  await assentar(300);
+  assert.equal(banco.ler("pedidosAmizade/jdani/jana"), null);
+  assert.equal(banco.ler("amigos/jana/jdani"), null);
 });

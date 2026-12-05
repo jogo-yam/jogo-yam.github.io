@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=144">
+  <link rel="manifest" href="manifest.json?v=145">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=144">
+  <link rel="stylesheet" href="style.css?v=145">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -234,7 +234,7 @@
     <div><span id="media">0</span><small>média</small></div>
   </div>
 
-  <button class="linha-mais linha-ranking" onclick="abrirRanking('tela-historico')"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg>Ranking geral</button>
+  <button class="linha-mais linha-ranking" onclick="abrirRanking('tela-historico')"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg>Ranking dos amigos</button>
 
   <ul id="lista-historico" class="lista-historico"></ul>
 
@@ -249,22 +249,24 @@
   <div id="estatisticas" class="estatisticas"></div>
 </section>
 
-<!-- Ranking geral: o recorde de cada jogador, para todo mundo que usa o YAM -->
+<!-- Ranking: o recorde de cada um, você e os seus amigos -->
 <section id="tela-ranking" hidden>
   <div class="topo">
     <button onclick="voltarDoRanking()"><svg class="icone" aria-hidden="true"><use href="#i-voltar"/></svg>Voltar</button>
-    <h1>Ranking geral</h1>
+    <h1>Ranking</h1>
+    <button class="direita" onclick="abrirAmigos('tela-ranking')" aria-label="Amigos" title="Amigos"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg>Amigos<span class="amigos-contador"></span></button>
   </div>
   <div id="ranking-periodo" class="ranking-periodo" role="radiogroup" aria-label="Qual ranking">
     <button type="button" data-periodo="sempre" role="radio" aria-checked="true" onclick="escolherPeriodoRanking('sempre')">De sempre</button>
     <button type="button" data-periodo="mes" role="radio" aria-checked="false" onclick="escolherPeriodoRanking('mes')">Este mês</button>
   </div>
   <div id="ranking-campeao" class="ranking-campeao" hidden></div>
-  <p id="ranking-dica" class="dica ranking-dica">A maior pontuação de cada jogador em partidas na sala, com mais gente. Partidas sozinho não contam.</p>
+  <p id="ranking-dica" class="dica ranking-dica">A maior pontuação de você e dos seus amigos em partidas na sala, com mais gente. Partidas sozinho não contam.</p>
   <div id="ranking-podio" class="ranking-podio" hidden></div>
   <ol id="lista-ranking" class="lista-ranking"></ol>
   <p id="ranking-meu" class="ranking-meu" hidden></p>
   <p id="ranking-status" class="dica ranking-status" role="status"></p>
+  <button id="ranking-sem-amigos" class="principal ranking-sem-amigos" onclick="abrirAmigos('tela-ranking')" hidden>Adicionar amigos</button>
 </section>
 
 <!-- Como jogar -->
@@ -332,6 +334,42 @@
   </div>
 </section>
 
+<!-- Amigos: quem pode te convidar para a sala e aparece no seu ranking -->
+<section id="tela-amigos" hidden>
+  <div class="topo">
+    <button onclick="voltarDosAmigos()"><svg class="icone" aria-hidden="true"><use href="#i-voltar"/></svg>Voltar</button>
+    <h1>Amigos</h1>
+  </div>
+  <div class="amigos">
+    <p class="dica amigos-dica">Amigos podem convidar um ao outro para jogar em sala e aparecem no ranking um do outro.</p>
+    <p id="amigos-eu" class="amigos-eu" hidden>Seu nome de usuário: <strong id="amigos-meu-nome"></strong>. Passe para quem quiser te adicionar.</p>
+    <form id="amigos-adicionar" class="adicionar-amigo" onsubmit="event.preventDefault(); familia.adicionarAmigo()" hidden>
+      <input id="amigo-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="send"
+             placeholder="Nome de usuário do amigo" aria-label="Nome de usuário do amigo">
+      <button id="amigo-adicionar" class="principal" type="submit">Adicionar</button>
+    </form>
+    <p id="amigos-erro" class="familia-erro amigos-erro" role="alert"></p>
+    <p id="amigos-status" class="dica amigos-status" role="status"></p>
+    <div id="amigos-pedidos" class="bloco" hidden>
+      <h2>Pedidos de amizade</h2>
+      <ul id="lista-pedidos" class="convidar-lista lista-amigos"></ul>
+    </div>
+    <div id="amigos-meus" class="bloco" hidden>
+      <h2 id="amigos-titulo-lista">Seus amigos</h2>
+      <ul id="lista-amigos" class="convidar-lista lista-amigos"></ul>
+      <p id="amigos-vazio" class="dica">Você ainda não tem amigos no app. Adicione pelo nome de usuário ou entre quem já jogou com você.</p>
+    </div>
+    <div id="amigos-esperando" class="bloco" hidden>
+      <h2>Esperando aceitar</h2>
+      <ul id="lista-esperando" class="convidar-lista lista-amigos"></ul>
+    </div>
+    <div id="amigos-sugestoes" class="bloco" hidden>
+      <h2>Já jogaram com você</h2>
+      <ul id="lista-sugestoes" class="convidar-lista lista-amigos"></ul>
+    </div>
+  </div>
+</section>
+
 <!-- Mais opções -->
 <section id="tela-mais" hidden>
   <div class="topo">
@@ -354,6 +392,7 @@
         <input id="campo-foto" type="file" accept="image/*" hidden onchange="fotoEscolhida(this)">
       </div>
       <button id="botao-nome" class="linha-mais nome-jogador" onclick="editarNome()"><svg class="icone" aria-hidden="true"><use href="#i-pessoa"/></svg>Seu nome</button>
+      <button id="botao-amigos" class="linha-mais linha-amigos" onclick="abrirAmigos('tela-mais')"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg>Amigos<span class="amigos-contador" aria-label="pedidos de amizade"></span></button>
       <div id="codigo-recuperacao" class="codigo-recuperacao" hidden>
         <div class="codigo-texto">
           <small>Código de recuperação</small>
@@ -444,8 +483,9 @@
         <li>Sem cadastro, sem e-mail, sem anúncios. O app não coleta dados de uso.</li>
         <li>Se você colocar uma foto de perfil, ela vai pequena para a nuvem (com nome de usuário) e quem usa o
           YAM a vê no lugar da sua inicial. Para tirar, é só tocar em Tirar foto.</li>
-        <li>No ranking geral, todos que usam o YAM veem seu nome de usuário e sua maior pontuação em sala. Se você trocar
-          de nome, quem jogou com você passa a ver o nome novo no histórico e nas estatísticas.</li>
+        <li>No ranking aparecem só você e os seus amigos, com o nome de usuário e a maior pontuação em sala. Só amigos
+          podem te convidar para uma sala. Se você trocar de nome, quem jogou com você passa a ver o nome novo no
+          histórico e nas estatísticas.</li>
       </ul>
     </div>
 
@@ -721,10 +761,11 @@
 <div id="janela-convidar" class="janela" hidden onclick="if (event.target === this) familia.fecharConvites()">
   <div class="janela-caixa caixa-convidar" role="dialog" aria-modal="true" aria-labelledby="convidar-titulo">
     <h2 id="convidar-titulo">Convidar para a sala</h2>
-    <p class="dica">Quem tem o app recebe o convite na hora, com um botão para entrar. Sem digitar código.</p>
+    <p class="dica">Seus amigos recebem o convite na hora, com um botão para entrar. Sem digitar código.</p>
     <input id="convidar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" aria-label="Procurar pelo nome" oninput="familia.filtrarConvites()" hidden>
     <ul id="convidar-lista" class="convidar-lista"></ul>
     <p id="convidar-vazio" class="dica convidar-vazio" role="status" hidden></p>
+    <button id="convidar-amigos" class="link convidar-amigos" onclick="familia.fecharConvites(); abrirAmigos()" hidden>Adicionar amigos</button>
     <button class="largo" onclick="familia.compartilharCodigo()"><svg class="icone" aria-hidden="true"><use href="#i-compartilhar"/></svg>Mandar o código <span id="convidar-codigo"></span></button>
     <button class="link" onclick="familia.fecharConvites()">Fechar</button>
   </div>
@@ -770,18 +811,20 @@
   <div class="janela-caixa caixa-novidades" role="dialog" aria-modal="true" aria-labelledby="novidades-titulo">
     <h2 id="novidades-titulo">Novidades no YAM</h2>
     <ul class="lista-novidades">
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajustes"/></svg></span>
-        <span><strong>Mesas, dados e texturas</strong>10 cores de mesa, 8 de dados e 6 texturas, em Mais. Deslize cada fileira para ver todas.</span></li>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg></span>
+        <span><strong>Amigos</strong>Em Mais → Amigos: adicione pelo nome de usuário ou entre quem já jogou com você.</span></li>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg></span>
+        <span><strong>Ranking e convites só com amigos</strong>O ranking mostra você e os seus amigos, e só eles podem te convidar para uma sala.</span></li>
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ampulheta"/></svg></span>
+        <span><strong>Chegou atrasado?</strong>Numa partida com vez que já começou, escolha jogar as rodadas que perdeu na hora ou no final.</span></li>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajustes"/></svg></span>
+        <span><strong>Mesas, dados e texturas</strong>10 cores de mesa, 8 de dados e 6 texturas, em Mais. Deslize cada fileira para ver todas.</span></li>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ampulheta"/></svg></span>
         <span><strong>Várias partidas em pausa</strong>Comece outra sem perder a de agora: as pausadas ficam no topo do histórico.</span></li>
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg></span>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg></span>
         <span><strong>Os dados de cada um</strong>Na sala, os dados de quem está jogando aparecem na cor que a pessoa escolheu.</span></li>
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sino"/></svg></span>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sino"/></svg></span>
         <span><strong>Avisos para quem pausou</strong>Com os avisos ligados, o app chama você quando os outros voltam e quando a sala está para fechar.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg></span>
-        <span><strong>Ranking só com partidas em sala</strong>Partidas sozinho não contam mais. Se você já jogou em sala, seu recorde volta sozinho.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-estrela"/></svg></span>
-        <span><strong>Ranking do mês</strong>Uma aba nova com a melhor partida de cada um no mês, e quem venceu o mês passado.</span></li>
     </ul>
     <button class="principal largo" onclick="fecharNovidades()">Entendi</button>
   </div>
@@ -844,7 +887,7 @@
   </div>
 </div>
 
-<script src="app.js?v=144"></script>
+<script src="app.js?v=145"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -858,7 +901,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=144"></script>
+<script type="module" src="familia.js?v=145"></script>
 
 <!-- Service Worker -->
 <script>

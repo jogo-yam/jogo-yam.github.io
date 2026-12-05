@@ -151,7 +151,7 @@ class Banco {
     const caminhoDe = r => partes(r.caminho).join("/");
     const comoUpdate = (r, valores) => {
       const mudancas = {};
-      for (const [k, v] of Object.entries(valores)) mudancas[`${caminhoDe(r)}/${k}`] = v;
+      for (const [k, v] of Object.entries(valores)) mudancas[[caminhoDe(r), k].filter(Boolean).join("/")] = v;
       return mudancas;
     };
     const fb = {

@@ -169,11 +169,20 @@ test("regras: sem login, nada", { skip: pular }, async () => {
   assert.equal(r.ok, false);
 });
 
-test("regras: convite só de quem está na sala, com o próprio nome; quem foi convidado lê e apaga", { skip: pular }, async () => {
+test("regras: convite só de quem está na sala, com o próprio nome, e de amigo; quem foi convidado lê e apaga", { skip: pular }, async () => {
   const codigo = await salaDaAna();
   await gravar("admin", "identidades/jcaio", { nome: "Caio", chave: "caio" });
   await gravar("admin", "usuarios/caio", { dono: "uidCaio", segredo: "c".repeat(64), nome: "Caio" });
-  const convite = (de, uid, extra = {}) => ({ de, deUid: uid, em: { ".sv": "timestamp" }, ...extra });
+  await gravar("admin", "identidades/jbia", { nome: "Bia", chave: "bia" });
+  await gravar("admin", "usuarios/bia", { dono: "uidBia", segredo: "b".repeat(64), nome: "Bia" });
+  const convite = (de, uid, extra = {}) => ({ de, deUid: uid, em: { ".sv": "timestamp" }, deId: "jbia", ...extra });
+  assert.equal(await gravar("uidBia", `convites/jcaio/${codigo}`, convite("Bia", "uidBia")), "negado", "Bia ainda não é amiga do Caio");
+  await gravar("admin", "amigos/jcaio/jbia", true);
+  await gravar("admin", "amigos/jbia/jcaio", true);
+  assert.equal(await gravar("uidBia", `convites/jcaio/${codigo}`, convite("Bia", "uidBia", { deId: undefined })), "negado", "sem dizer quem convida, não");
+  await gravar("admin", "identidades/jana", { nome: "Ana", chave: "ana" });
+  await gravar("admin", "amigos/jcaio/jana", true);
+  assert.equal(await gravar("uidBia", `convites/jcaio/${codigo}`, convite("Bia", "uidBia", { deId: "jana" })), "negado", "com a identidade de outra pessoa, não");
   const caminho = `convites/jcaio/${codigo}`;
   assert.equal(await gravar("uidX", caminho, convite("Xis", "uidX")), "negado", "quem não está na sala não convida");
   assert.equal(await gravar("uidBia", caminho, convite("Ana", "uidBia")), "negado", "com o nome de outra pessoa, não");
@@ -181,7 +190,7 @@ test("regras: convite só de quem está na sala, com o próprio nome; quem foi c
   assert.equal(await gravar("uidBia", caminho, { ...convite("Bia", "uidBia"), em: 5 }), "negado", "a hora é a do servidor");
   assert.equal(await gravar("uidBia", caminho, convite("Bia", "uidBia", { lixo: 1 })), "negado", "só os campos do convite");
   assert.equal(await gravar("uidBia", `convites/jninguem/${codigo}`, convite("Bia", "uidBia")), "negado", "só para quem tem nome no app");
-  assert.equal(await gravar("uidBia", caminho, convite("Bia", "uidBia", { deId: "jbia" })), "ok");
+  assert.equal(await gravar("uidBia", caminho, convite("Bia", "uidBia")), "ok");
   assert.equal((await ler("uidQualquer", caminho)).de, "Bia", "com login, lê");
   assert.equal(await apagar("uidX", caminho), "negado", "outra pessoa não apaga um convite novo");
   assert.equal(await apagar("uidCaio", caminho), "ok", "quem foi convidado (dono do nome) apaga");
@@ -207,4 +216,48 @@ test("regras: avisos do convite só no próprio aparelho, de quem é dono do nom
   assert.equal((await ler("uidQualquer", "avisos/jdani")).uidDani.endpoint, inscricao.endpoint, "com login, lê (o servidor de avisos)");
   await gravar("admin", "usuarios/dani/dono", "uidDaniTablet"); // o nome foi para o tablet
   assert.equal(await apagar("uidDani", "avisos/jdani/uidDani"), "ok", "o próprio aparelho sempre pode apagar");
+});
+
+test("regras: amigos — pedir, aceitar (os dois lados), recusar, cancelar e desfazer, só o dono do nome", { skip: pular }, async () => {
+  await gravar("admin", "identidades/jgil", { nome: "Gil", chave: "gil" });
+  await gravar("admin", "usuarios/gil", { dono: "uidGil", segredo: "1".repeat(64), nome: "Gil" });
+  await gravar("admin", "identidades/jhel", { nome: "Hel", chave: "hel" });
+  await gravar("admin", "usuarios/hel", { dono: "uidHel", segredo: "2".repeat(64), nome: "Hel" });
+  const pedido = (nome = "Gil", extra = {}) => ({ nome, em: { ".sv": "timestamp" }, ...extra });
+
+  // sem pedido, ninguém vira amigo sozinho
+  assert.equal(await gravar("uidGil", "amigos/jgil/jhel", true), "negado");
+  assert.equal(await gravar("uidGil", "amigos/jhel/jgil", true), "negado");
+  // o pedido: só o dono do nome, com o próprio nome e a hora do servidor
+  assert.equal(await gravar("uidX", "pedidosAmizade/jhel/jgil", pedido()), "negado", "quem não é o Gil");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido("Outro")), "negado", "com outro nome");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido("Gil", { em: 5 })), "negado", "a hora é a do servidor");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido("Gil", { lixo: 1 })), "negado", "só os campos do pedido");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jgil/jgil", pedido()), "negado", "para si mesmo");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jninguem/jgil", pedido()), "negado", "para quem não tem nome no app");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido()), "ok");
+  assert.equal((await ler("uidQualquer", "pedidosAmizade/jhel")).jgil.nome, "Gil", "com login, lê");
+  // quem pediu não aceita o próprio pedido
+  assert.equal(await gravar("uidGil", "amigos/jgil/jhel", true), "negado");
+  // quem recebeu aceita: os dois lados de uma vez, e o pedido sai
+  const aceitar = { "amigos/jhel/jgil": true, "amigos/jgil/jhel": true, "pedidosAmizade/jhel/jgil": null, "pedidosAmizade/jgil/jhel": null };
+  assert.equal(await mudar("uidX", "", aceitar), "negado", "outra pessoa não aceita");
+  assert.equal(await mudar("uidHel", "", aceitar), "ok");
+  assert.equal(await ler("uidGil", "amigos/jgil/jhel"), true);
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido()), "negado", "já são amigos");
+  assert.equal(await gravar("uidGil", "amigos/jgil/jhel", true), "ok", "regravar o próprio lado (o outro já tem)");
+  // desfazer: só um dos dois, e apaga os dois lados
+  assert.equal(await apagar("uidX", "amigos/jgil/jhel"), "negado");
+  assert.equal(await mudar("uidGil", "", { "amigos/jgil/jhel": null, "amigos/jhel/jgil": null }), "ok");
+  assert.equal(await gravar("uidGil", "amigos/jgil/jhel", true), "negado", "desfeito: não volta sozinho");
+  // recusar (quem recebeu) e cancelar (quem pediu)
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido()), "ok");
+  assert.equal(await apagar("uidX", "pedidosAmizade/jhel/jgil"), "negado");
+  assert.equal(await apagar("uidHel", "pedidosAmizade/jhel/jgil"), "ok", "Hel recusa");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido()), "ok");
+  assert.equal(await apagar("uidGil", "pedidosAmizade/jhel/jgil"), "ok", "Gil cancela");
+  // o nome foi para outro aparelho: o antigo não mexe mais
+  await gravar("admin", "usuarios/gil/dono", "uidGilTablet");
+  assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido()), "negado");
+  assert.equal(await gravar("uidGilTablet", "pedidosAmizade/jhel/jgil", pedido()), "ok");
 });

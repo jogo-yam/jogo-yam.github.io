@@ -133,6 +133,9 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
 
   const chave = chaveDoNome(nome);
   const jaTemNome = () => new Error(`Já tem alguém chamado "${nome}" nesta sala. Use outro nome (pode ser com sobrenome ou apelido).`);
+  // Partida com vez já começada, e eu não estava nela: escolho quando jogo as
+  // rodadas que perdi (antes de pegar o nome na sala: "Cancelar" não deixa rastro)
+  const atraso = await perguntarAtraso(snap.val(), user.uid, chave, modo);
   // O nome está com outro aparelho, mas o nome de usuário é meu (recuperado com o
   // código): sou eu em outro aparelho e assumo o meu lugar. As regras só deixam
   // se este aparelho é o dono do nome de usuário agora.
@@ -164,15 +167,16 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
   const lembrado = !jogadoresDe(sala).length && daTabela && daTabela.codigo === codigo && daTabela.jeito;
   const modoDaSalaAgora = modo || (lembrado && (lembrado.modo === "vez" ? "vez" : "livre")) || modoDaSala(sala);
   const soDadosAgora = soDados !== null ? soDados : lembrado ? !!lembrado.soDados : soDadosDaSala(sala);
-  const outros = jogadoresDe(sala).filter(j => j.uid !== user.uid && !j.terminou);
   const pulos = pulosDe(sala);
-  // quem entra começa na rodada de agora. Quem volta com a tabela começada (para
-  // terminar a partida) já tem casas marcadas: elas contam como as rodadas que jogou.
+  // quem entra começa na rodada de agora (ou do zero, se escolheu jogar as
+  // perdidas agora). Quem volta com a tabela começada (para terminar a partida)
+  // já tem casas marcadas: elas contam como as rodadas que jogou.
   const minhasCasas = casasMarcadas(), meusPulos = pulos[user.uid] || 0;
-  const rodadaAgora = outros.length
-    ? Math.min(...outros.map(j => (j.casas || 0) + (j.base || 0) + (pulos[j.uid] || 0)))
-    : 0;
-  const base = minhasCasas > 0 ? Math.max(0, rodadaAgora - minhasCasas - meusPulos - 1) : rodadaAgora;
+  const rodadaAgora = rodadasJogadas(sala, user.uid);
+  // Quem chega atrasado e escolheu "Jogar agora" começa do zero: tem menos
+  // vezes que todos, então joga as rodadas perdidas uma atrás da outra.
+  const base = minhasCasas > 0 ? Math.max(0, rodadaAgora - minhasCasas - meusPulos - 1)
+    : atraso && atraso.agora ? 0 : rodadaAgora;
   const jaEstava = snap.child(`jogadores/${user.uid}/entrouEm`).exists();
   // assumindo o lugar do outro aparelho: mesma ordem na vez e a mesma rodada
   const antigo = assumido ? snap.child(`jogadores/${assumido}`).val() : null;
@@ -199,6 +203,7 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
       : jaEstava ? {} : { entrouEm: serverTimestamp() }), // a ordem da vez não muda se entrar de novo
     ...(assumido ? { assumiu: assumido, assumiuEm: serverTimestamp() } : {}),
     ...(voltouDaPausa ? { voltouEm: serverTimestamp() } : {}), // (a vez recomeça a contar)
+    ...(atraso ? { atraso: { rodadas: atraso.rodadas, agora: atraso.agora } } : {}), // (os outros ficam sabendo)
     // quem criou a sala: o que só quem criou guarda (pulos e quem foi dispensado) vem junto
     ...(antigo && sala.criador === assumido ? { pulos: antigo.pulos || null, dispensados: antigo.dispensados || null } : {})
   });
@@ -214,6 +219,51 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
   podioMostrado = false;
   reiniciarVez();
   escutar();
+  if (atraso) {
+    const n = atraso.rodadas;
+    ultimoAviso = Date.now();
+    mostrarLegenda(atraso.agora
+      ? [n === 1 ? "Você joga a rodada que perdeu agora" : `Você joga as ${n} rodadas que perdeu agora`,
+        n === 1 ? "Depois, a vez segue a ordem da sala." : "Uma atrás da outra. Depois, a vez segue a ordem da sala."]
+      : ["Você entrou na rodada de agora",
+        n === 1 ? "A rodada que você perdeu fica para o final." : `As ${n} rodadas que você perdeu ficam para o final.`]);
+  }
+  return true;
+}
+
+// Quantas rodadas a partida já andou (a de quem está mais atrás), sem contar
+// quem já terminou: é o que quem entra agora perdeu.
+function rodadasJogadas(sala, uid) {
+  const pulos = pulosDe(sala);
+  const outros = jogadoresDe(sala).filter(j => j.uid !== uid && !j.terminou);
+  return outros.length ? Math.min(...outros.map(j => (j.casas || 0) + (j.base || 0) + (pulos[j.uid] || 0))) : 0;
+}
+
+// Entrando numa partida com vez que já começou (sem estar nela antes e com a
+// tabela zerada): pergunta se joga as rodadas perdidas agora ou no final.
+// Devolve { rodadas, agora } ou null (não é o caso); "Cancelar" desiste de entrar.
+async function perguntarAtraso(sala, uid, chave, modo = null) {
+  if (!sala || sala.iniciada === false || casasMarcadas() > 0) return null;
+  if (sala.jogadores && sala.jogadores[uid] && sala.jogadores[uid].entrouEm) return null; // já estava
+  const dono = sala.nomes && sala.nomes[chave];
+  if (dono && dono !== uid) return null; // assumindo o lugar do outro aparelho (ou nome de outro)
+  if ((modo || modoDaSala(sala)) !== "vez" || !jogadoresDe(sala).length) return null;
+  const n = rodadasJogadas(sala, uid);
+  if (n <= 0) return null;
+  const resposta = await perguntar({
+    titulo: "A partida já começou",
+    texto: (n === 1 ? "Os outros já jogaram 1 rodada. Quando você quer jogar a sua?"
+      : `Os outros já jogaram ${n} rodadas. Quando você quer jogar as suas ${n}?`) + "\n" +
+      (n === 1 ? "Agora: você joga a rodada já, e os outros esperam." : `Agora: você joga as ${n} em seguida, e os outros esperam.`) + "\n" +
+      "No final: você entra na rodada de agora e joga " + (n === 1 ? "a que perdeu" : `as ${n} que perdeu`) + " quando os outros terminarem.",
+    sim: "Jogar agora", outro: "No final", nao: "Cancelar", outroComoBotao: true
+  });
+  if (resposta !== true && resposta !== "outro") {
+    const e = new Error("cancelado");
+    e.cancelado = true;
+    throw e;
+  }
+  return { rodadas: n, agora: resposta === true };
 }
 
 // Salas com mais de 3 dias são apagadas pelo celular que as criou: cada celular
@@ -735,12 +785,20 @@ async function publicarRecorde(historicoCompleto) {
   if (!manterTotal && !mantidoMes && !mantidoPassado) recordeConferido = chave; // mantido: confere de novo com o histórico inteiro
 }
 
+// O ranking: eu e os meus amigos (com o banco ainda sem as regras dos amigos,
+// todos). A lista volta com soAmigos (true: filtrada) e amigos (quantos).
 async function lerRanking() {
   await usuario();
   await publicarRecorde(false).catch(() => {}); // o seu recorde já entra atualizado
-  const snap = await comLimite(lerDoBanco("ranking"));
+  const [snap, amigos] = await Promise.all([comLimite(lerDoBanco("ranking")), lerAmigos().catch(() => null)]);
+  const u = lerUsuario();
+  const meus = amigos === null ? null : idsDosAmigos(amigos);
+  const porChave = (nomesAtuais && nomesAtuais.porChave) || {};
+  const vale = (chave, r) => meus === null || (u && chave === u.chave) ||
+    meus.has(identidadeReal(typeof r.id === "string" ? r.id : porChave[chave]));
   // só os recordes já refeitos com partidas em sala (os antigos podiam vir de partida sozinho)
-  return Object.entries(snap.val() || {})
+  const lista = Object.entries(snap.val() || {})
+    .filter(([chave, r]) => r && vale(chave, r))
     .filter(([, r]) => r && r.soSala === true && typeof r.nome === "string" && typeof r.total === "number")
     .map(([chave, r]) => ({ chave, nome: r.nome, total: r.total, data: r.data, corMesa: mesaValida(r.corMesa) ? r.corMesa : null,
       id: typeof r.id === "string" ? r.id : null,
@@ -750,6 +808,9 @@ async function lerRanking() {
       mesPassado: typeof r.mesPassado === "string" ? r.mesPassado : null,
       totalMesPassado: typeof r.totalMesPassado === "number" ? r.totalMesPassado : null,
       dataMesPassado: typeof r.dataMesPassado === "string" ? r.dataMesPassado : null }));
+  lista.soAmigos = meus !== null;
+  lista.amigos = meus === null ? 0 : meus.size;
+  return lista;
 }
 
 let timerHistorico = null;
@@ -900,6 +961,7 @@ function atualizarBarra(erro) {
   try { atualizarBolinhaDoIcone(); } catch {}
   try { mostrarRodadas(); } catch {}
   try { escutarConvites(); } catch {}
+  try { escutarAmizades(); } catch {}
   const barra = $("familia-barra");
   if (!barra) return;
   barra.innerHTML = "";
@@ -1073,7 +1135,7 @@ function atualizarEsperaDaSala() {
 async function comecarPartida() {
   if (!sessao || !partida || partida.criador !== minhaUid() || !antesDeComecar()) return;
   if (jogadoresDe(partida).length < 2 && !await confirmar("Começar só com você?",
-    "Ninguém mais entrou ainda. Quem entrar depois começa na rodada em que a partida estiver.", "Começar")) return;
+    "Ninguém mais entrou ainda. Quem entrar depois escolhe se joga as rodadas que perdeu na hora ou no final.", "Começar")) return;
   try {
     await comLimite(update(ref(db, `partidas/${sessao.codigo}`), { iniciada: true }));
     marcarHoraDaVez("comecouEm");
@@ -1105,21 +1167,442 @@ async function encerrarPartida() {
 // Sair da sala (pelo Sair, pelo botão de baixo ou para continuar outra partida):
 // com a partida andando, pergunta se é pausa ou desistência. paraOutra: a tabela
 // vai para o histórico e outra entra no lugar. Devolve se saiu.
+// ---------- amigos ----------
+// amigos/<identidade>/<identidade do amigo> = true: a lista de cada um. Quem
+// aceita grava os dois lados de uma vez (e quem desfaz apaga os dois).
+// pedidosAmizade/<para quem>/<de quem> = { nome, em }: o pedido esperando a
+// resposta. Só os amigos podem convidar para a sala, e o ranking mostra só você
+// e eles. As regras só deixam mexer o dono do nome de usuário (este aparelho
+// volta a ser o dono antes, com o código). Sem as regras dos amigos no banco
+// (ainda não publicadas), tudo funciona como antes: todos aparecem.
+
+const CHAVE_PEDIDOS_FEITOS = "yam-pedidos-feitos";   // { <identidade>: { nome, em } }: os que eu pedi
+const CHAVE_PEDIDOS_VISTOS = "yam-pedidos-vistos";   // { "<identidade>:<em>": quando respondeu }
+let amizadesDe = null;       // a identidade cujos amigos este aparelho ouve
+let pararAmigos = null;
+let pararPedidos = null;
+let amizadesFalharamEm = 0;
+let amigosAgora = null;      // { <identidade>: true } (null: ainda não leu, ou o banco não deixa)
+let pedidosAgora = {};       // { <identidade de quem pediu>: { nome, em } }
+let pedidoNaTela = false;
+const nomesDosAmigos = {};   // identidade -> nome (lido do banco)
+
+const minhaIdentidade = () => { const u = lerUsuario(); return u && u.id ? u.id : null; };
+const lerJson = (chave, padrao) => { try { return JSON.parse(localStorage.getItem(chave)) || padrao; } catch { return padrao; } };
+const gravarJson = (chave, valor) => { try { localStorage.setItem(chave, JSON.stringify(valor)); } catch {} };
+
+// As identidades dos amigos, já com as juntadas (a mesma pessoa com dois nomes).
+const idsDosAmigos = (amigos = amigosAgora) => new Set(Object.keys(amigos || {}).map(k => identidadeReal(k)));
+const ehAmigo = (id, amigos = amigosAgora) => !!id && idsDosAmigos(amigos).has(identidadeReal(id));
+
+// A lista de amigos no banco ({ <identidade>: true }), ou null se o banco ainda
+// não deixa ler (regras antigas: aí todos aparecem, como antes).
+async function lerAmigos() {
+  const id = minhaIdentidade();
+  if (!id) return {};
+  await usuario();
+  try {
+    const lista = (await comLimite(lerDoBanco(`amigos/${id}`))).val() || {};
+    const amigos = Object.fromEntries(Object.keys(lista).filter(k => lista[k] === true).map(k => [k, true]));
+    if (minhaIdentidade() === id) amigosAgora = amigos;
+    return amigos;
+  } catch (e) {
+    if (negado(e)) return null;
+    throw e;
+  }
+}
+
+// Ouve a minha lista de amigos e os pedidos que chegam (com o app aberto).
+function escutarAmizades() {
+  const id = minhaIdentidade();
+  if (id === amizadesDe || !auth.currentUser) return;
+  if (Date.now() - amizadesFalharamEm < 5 * 60 * 1000) return;
+  pararDeOuvirAmizades();
+  amizadesDe = id;
+  if (!id) return;
+  const falhou = () => { pararDeOuvirAmizades(); amizadesDe = null; amizadesFalharamEm = Date.now(); };
+  pararAmigos = onValue(ref(db, `amigos/${id}`), snap => {
+    const lista = snap.val() || {};
+    amigosAgora = Object.fromEntries(Object.keys(lista).filter(k => lista[k] === true).map(k => [k, true]));
+    amizadesMudaram();
+  }, falhou);
+  pararPedidos = onValue(ref(db, `pedidosAmizade/${id}`), snap => {
+    pedidosAgora = snap.val() || {};
+    amizadesMudaram();
+    mostrarPedidoDeAmizade();
+  }, falhou);
+}
+
+function pararDeOuvirAmizades() {
+  if (pararAmigos) pararAmigos();
+  if (pararPedidos) pararPedidos();
+  pararAmigos = pararPedidos = null;
+  amigosAgora = null;
+  pedidosAgora = {};
+}
+
+// Os pedidos que valem: com nome, de outra pessoa, e de quem ainda não é amigo.
+function pedidosRecebidos() {
+  const eu = minhaIdentidade();
+  return Object.entries(pedidosAgora || {})
+    .filter(([id, p]) => id !== eu && p && typeof p.nome === "string" && p.nome && !ehAmigo(id))
+    .sort(([, a], [, b]) => (b.em || 0) - (a.em || 0));
+}
+
+// Os que eu pedi e ainda esperam resposta (some quando vira amigo).
+function pedidosFeitos() {
+  const feitos = lerJson(CHAVE_PEDIDOS_FEITOS, {});
+  return Object.entries(feitos).filter(([id, p]) => p && typeof p.nome === "string" && !ehAmigo(id));
+}
+
+function anotarPedidoFeito(id, nome) {
+  const feitos = lerJson(CHAVE_PEDIDOS_FEITOS, {});
+  if (nome) feitos[id] = { nome, em: Date.now() };
+  else delete feitos[id];
+  gravarJson(CHAVE_PEDIDOS_FEITOS, feitos);
+}
+
+// Mudou a lista ou chegou um pedido: o número no botão Amigos e a tela, se aberta.
+function amizadesMudaram() {
+  const n = pedidosRecebidos().length;
+  document.querySelectorAll(".amigos-contador").forEach(el => { el.textContent = n > 9 ? "9+" : n || ""; });
+  if ($("tela-amigos") && !$("tela-amigos").hidden) desenharAmigos();
+}
+
+// Este aparelho como dono do nome de usuário (as regras só deixam o dono mexer
+// nos amigos), com a identidade publicada. Devolve o usuário, com a identidade.
+async function prepararAmizade() {
+  const local = lerUsuario();
+  if (!local) throw new Error("Para ter amigos, você precisa de um nome de usuário. Coloque seu nome em Mais.");
+  await usuario();
+  await precisaDeConexao();
+  await garantirUsuario(local.nome);
+  const u = await garantirIdentidade(lerUsuario());
+  if (!u || !u.id) throw new Error("Não deu para preparar o seu nome de usuário. Tente de novo.");
+  await publicarIdentidade(u);
+  return u;
+}
+
+// Pede para ser amigo de alguém (pela identidade). Se a pessoa já tinha me
+// pedido, vira amigo na hora. Devolve "amigos" ou "pedido".
+async function pedirAmizade(id, nome) {
+  const u = await prepararAmizade();
+  if (!id || identidadeReal(id) === identidadeReal(u.id)) throw new Error("Esse é você.");
+  const amigos = await lerAmigos();
+  if (amigos === null) throw new Error("Os amigos ainda estão chegando ao servidor do YAM. Tente de novo daqui a pouco.");
+  if (ehAmigo(id, amigos)) return "amigos";
+  if ((await comLimite(lerDoBanco(`pedidosAmizade/${u.id}/${id}`))).exists()) {
+    await aceitarAmizade(id);
+    return "amigos";
+  }
+  await comLimite(set(ref(db, `pedidosAmizade/${id}/${u.id}`), { nome: u.nome, em: serverTimestamp() }));
+  anotarPedidoFeito(id, nome || "");
+  return "pedido";
+}
+
+// Pelo nome de usuário que a pessoa digitou (do jeito que o amigo usa no app).
+async function pedirAmizadePeloNome(texto) {
+  const nome = String(texto || "").trim().replace(/\s+/g, " ").slice(0, 20);
+  if (!nome) throw new Error("Digite o nome de usuário do seu amigo.");
+  await usuario();
+  const chave = chaveDoNome(nome);
+  const id = await idPublicoDe(chave);
+  const registrado = id ? (await comLimite(lerDoBanco(`usuarios/${chave}/nome`))).val() : null;
+  if (!id || !registrado) {
+    throw new Error(`Ninguém usa o nome "${nome}" no app. Confira com o seu amigo como está escrito (ele aparece em Mais).`);
+  }
+  const resultado = await pedirAmizade(identidadeReal(id), registrado);
+  return { resultado, nome: registrado };
+}
+
+async function aceitarAmizade(id) {
+  const u = await prepararAmizade();
+  // os dois lados de uma vez, e o pedido sai (o meu para ela também, se eu tinha pedido)
+  try {
+    await comLimite(update(ref(db), {
+      [`amigos/${u.id}/${id}`]: true,
+      [`amigos/${id}/${u.id}`]: true,
+      [`pedidosAmizade/${u.id}/${id}`]: null,
+      [`pedidosAmizade/${id}/${u.id}`]: null
+    }));
+  } catch (e) {
+    // já tinha aceitado (pela pergunta e pela tela, ou em outro aparelho): o pedido já saiu
+    if (!negado(e) || (await comLimite(lerDoBanco(`amigos/${u.id}/${id}`))).val() !== true) throw e;
+  }
+  anotarPedidoFeito(id, null);
+  if (amigosAgora) amigosAgora = { ...amigosAgora, [id]: true };
+}
+
+async function recusarAmizade(id) {
+  const u = await prepararAmizade();
+  await comLimite(remove(ref(db, `pedidosAmizade/${u.id}/${id}`)));
+}
+
+async function cancelarPedido(id) {
+  const u = await prepararAmizade();
+  await comLimite(remove(ref(db, `pedidosAmizade/${id}/${u.id}`)));
+  anotarPedidoFeito(id, null);
+}
+
+async function desfazerAmizade(id) {
+  const u = await prepararAmizade();
+  await comLimite(update(ref(db), { [`amigos/${u.id}/${id}`]: null, [`amigos/${id}/${u.id}`]: null }));
+  if (amigosAgora) { const resto = { ...amigosAgora }; delete resto[id]; amigosAgora = resto; }
+}
+
+// O nome de agora de cada identidade (identidades/<id>/nome), com o que já se sabe antes.
+async function nomesDe(ids) {
+  const porId = (nomesAtuais && nomesAtuais.porId) || {};
+  await Promise.all([...new Set(ids)].map(async id => {
+    try {
+      const r = (await comLimite(lerDoBanco(`identidades/${id}`), 8000)).val();
+      if (r && typeof r.nome === "string" && r.nome) nomesDosAmigos[id] = r.nome;
+    } catch { /* fica o nome que já se sabia */ }
+  }));
+  return Object.fromEntries(ids.map(id => [id, nomesDosAmigos[id] || porId[id] || ""]));
+}
+
+// --- quem recebe o pedido: uma pergunta, como o convite ---
+
+function pedidosVistos() { return lerJson(CHAVE_PEDIDOS_VISTOS, {}); }
+function marcarPedidoVisto(id, p) {
+  const vistos = pedidosVistos();
+  vistos[`${id}:${p.em}`] = Date.now();
+  for (const [k, quando] of Object.entries(vistos)) if (!(Date.now() - quando < 30 * DIA)) delete vistos[k];
+  gravarJson(CHAVE_PEDIDOS_VISTOS, vistos);
+}
+
+function mostrarPedidoDepois(ms) {
+  const t = setTimeout(mostrarPedidoDeAmizade, ms);
+  if (t && t.unref) t.unref();
+}
+
+async function mostrarPedidoDeAmizade() {
+  if (pedidoNaTela) return;
+  const vistos = pedidosVistos();
+  const novo = pedidosRecebidos().find(([id, p]) => !vistos[`${id}:${p.em}`]);
+  if (!novo) return;
+  // outra janela aberta (uma pergunta, um convite…): pergunta depois
+  if (document.querySelector(".janela:not([hidden]), .boas-vindas:not([hidden])")) { mostrarPedidoDepois(4000); return; }
+  const [id, p] = novo;
+  pedidoNaTela = true;
+  let deNovo = true;
+  try {
+    const resposta = await perguntar({
+      titulo: `${p.nome} quer ser seu amigo`,
+      texto: "Amigos podem convidar um ao outro para jogar em sala e aparecem no ranking um do outro.",
+      sim: "Aceitar", outro: "Recusar", nao: "Agora não"
+    });
+    // a pergunta foi trocada por outra (não foi a pessoa que respondeu): pergunta de novo depois
+    if (resposta === false && !$("janela-pergunta").hidden) { deNovo = false; mostrarPedidoDepois(4000); return; }
+    marcarPedidoVisto(id, p);
+    if (resposta === true) {
+      await aceitarAmizade(id);
+      ultimoAviso = Date.now();
+      mostrarLegenda([`Você e ${p.nome} agora são amigos`, "Um pode convidar o outro para a sala, e os dois aparecem no ranking."]);
+    } else if (resposta === "outro") {
+      await recusarAmizade(id);
+    }
+  } catch (e) {
+    deNovo = false;
+    avisar(mensagemDeErro(e), "Não deu para responder");
+  } finally {
+    pedidoNaTela = false;
+    amizadesMudaram();
+    if (deNovo) mostrarPedidoDepois(600);
+  }
+}
+
+// --- a tela Amigos ---
+
+let carregandoAmigos = false;
+
+async function abrirAmigos() {
+  $("amigo-nome").value = "";
+  $("amigos-erro").textContent = "";
+  const u = lerUsuario();
+  $("amigos-meu-nome").textContent = u ? u.nome : "";
+  $("amigos-eu").hidden = !u;
+  if (!u) { desenharAmigos("Para ter amigos, você precisa de um nome de usuário: coloque o seu nome em Mais e jogue uma partida em sala."); return; }
+  carregandoAmigos = true;
+  desenharAmigos("Carregando…");
+  try {
+    await usuario();
+    if (!u.id) await garantirIdentidade(u).catch(() => null); // nome de antes da identidade: ganha uma agora
+    const eu = lerUsuario();
+    if (!eu || !eu.id) throw new Error("Não deu para preparar o seu nome de usuário. Confira a internet e tente de novo.");
+    escutarAmizades();
+    const amigos = await lerAmigos();
+    if (amigos === null) { carregandoAmigos = false; desenharAmigos("Os amigos ainda estão chegando ao servidor do YAM. Tente de novo daqui a pouco."); return; }
+    pedidosAgora = (await comLimite(lerDoBanco(`pedidosAmizade/${eu.id}`))).val() || {};
+    // os que eu pedi: some quem recusou (o pedido saiu do banco sem virar amigo)
+    const feitos = pedidosFeitos();
+    const ainda = await Promise.all(feitos.map(async ([id]) => {
+      try { return (await comLimite(lerDoBanco(`pedidosAmizade/${id}/${eu.id}`), 8000)).exists(); } catch { return true; }
+    }));
+    feitos.forEach(([id], i) => { if (!ainda[i]) anotarPedidoFeito(id, null); });
+    await nomesDe([...Object.keys(amigos), ...Object.keys(pedidosAgora)]);
+    carregandoAmigos = false;
+    desenharAmigos();
+  } catch (e) {
+    carregandoAmigos = false;
+    desenharAmigos(mensagemDeErro(e));
+  }
+}
+
+// Quem já jogou comigo (nas partidas em sala deste aparelho) e quem está na
+// sala agora: sugestões de amigos, sem quem já é amigo ou já tem pedido.
+function sugestoesDeAmigos() {
+  const eu = identidadeReal(minhaIdentidade());
+  const ja = new Set([...idsDosAmigos(), ...pedidosRecebidos().map(([id]) => identidadeReal(id)),
+    ...pedidosFeitos().map(([id]) => identidadeReal(id))]);
+  const lista = new Map();
+  const naSala = partida ? jogadoresDe(partida).filter(j => typeof j.id === "string" && j.id) : [];
+  for (const j of naSala) lista.set(identidadeReal(j.id), { id: identidadeReal(j.id), nome: j.nome, partidas: 0 });
+  for (const c of confrontos(historico)) {
+    if (!c.id) continue;
+    const id = identidadeReal(c.id);
+    lista.set(id, { id, nome: c.nome, partidas: c.partidas });
+  }
+  return [...lista.values()].filter(p => p.id && p.id !== eu && !ja.has(p.id));
+}
+
+function linhaDePessoa(id, nome, detalhe = "") {
+  const li = document.createElement("li");
+  const quem = document.createElement("span");
+  quem.className = "jogador-sala";
+  const texto = elemento("span", "nome-amigo");
+  texto.append(elemento("span", "nome-sala", nome || "Alguém"));
+  if (detalhe) texto.append(elemento("small", "", detalhe));
+  quem.append(avatar(nome || "?", null, "avatar", id), texto);
+  li.appendChild(quem);
+  return li;
+}
+
+const botaoDePessoa = (texto, classe, acao, rotulo) => {
+  const b = document.createElement("button");
+  b.className = classe;
+  b.textContent = texto;
+  if (rotulo) b.setAttribute("aria-label", rotulo);
+  b.onclick = async () => {
+    b.disabled = true;
+    try { await acao(); } catch (e) { b.disabled = false; avisar(mensagemDeErro(e), "Não deu"); return; }
+    desenharAmigos();
+  };
+  return b;
+}
+
+function desenharAmigos(mensagem = "") {
+  if (!$("tela-amigos")) return;
+  const status = $("amigos-status");
+  status.textContent = mensagem;
+  const mostrar = !mensagem && !carregandoAmigos;
+  $("amigos-adicionar").hidden = !lerUsuario() || (!!mensagem && !carregandoAmigos);
+  for (const id of ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes"]) $(id).hidden = !mostrar;
+  if (!mostrar) return;
+  const porId = (nomesAtuais && nomesAtuais.porId) || {};
+  const nomeDaPessoa = (id, reserva = "") => nomesDosAmigos[id] || porId[id] || reserva;
+
+  // pedidos que chegaram
+  const recebidos = pedidosRecebidos();
+  const listaPedidos = $("lista-pedidos");
+  listaPedidos.innerHTML = "";
+  for (const [id, p] of recebidos) {
+    const li = linhaDePessoa(id, nomeDaPessoa(id, p.nome), "quer ser seu amigo");
+    const botoes = elemento("span", "botoes-amigo");
+    botoes.append(
+      botaoDePessoa("Recusar", "link", () => recusarAmizade(id).then(() => { delete pedidosAgora[id]; }), `Recusar o pedido de ${p.nome}`),
+      botaoDePessoa("Aceitar", "principal", () => aceitarAmizade(id).then(() => { delete pedidosAgora[id]; }), `Aceitar o pedido de ${p.nome}`));
+    li.appendChild(botoes);
+    listaPedidos.appendChild(li);
+  }
+  $("amigos-pedidos").hidden = !recebidos.length;
+
+  // os amigos
+  const amigos = Object.keys(amigosAgora || {}).map(id => ({ id, nome: nomeDaPessoa(id) || nomeDaPessoa(identidadeReal(id)) }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const listaAmigos = $("lista-amigos");
+  listaAmigos.innerHTML = "";
+  for (const a of amigos) {
+    const li = linhaDePessoa(identidadeReal(a.id), a.nome);
+    li.appendChild(botaoDePessoa("Desfazer", "link", async () => {
+      if (!await confirmar(`Desfazer a amizade com ${a.nome}?`,
+        "Vocês saem do ranking um do outro e não podem mais se convidar para a sala.", "Desfazer", true)) return;
+      await desfazerAmizade(a.id);
+    }, `Desfazer a amizade com ${a.nome}`));
+    listaAmigos.appendChild(li);
+  }
+  listaAmigos.hidden = !amigos.length;
+  $("amigos-vazio").hidden = !!amigos.length;
+  $("amigos-titulo-lista").textContent = amigos.length ? `Seus amigos (${amigos.length})` : "Seus amigos";
+
+  // os que eu pedi
+  const feitos = pedidosFeitos();
+  const listaFeitos = $("lista-esperando");
+  listaFeitos.innerHTML = "";
+  for (const [id, p] of feitos) {
+    const li = linhaDePessoa(id, nomeDaPessoa(id, p.nome), "ainda não aceitou");
+    li.appendChild(botaoDePessoa("Cancelar", "link", () => cancelarPedido(id), `Cancelar o pedido para ${p.nome}`));
+    listaFeitos.appendChild(li);
+  }
+  $("amigos-esperando").hidden = !feitos.length;
+
+  // sugestões: quem já jogou comigo
+  const sugestoes = sugestoesDeAmigos();
+  const listaSugestoes = $("lista-sugestoes");
+  listaSugestoes.innerHTML = "";
+  for (const s of sugestoes.slice(0, 30)) {
+    const nome = nomeDaPessoa(s.id, s.nome);
+    const li = linhaDePessoa(s.id, nome, s.partidas ? `${s.partidas} ${s.partidas === 1 ? "partida" : "partidas"} com você` : "na sala com você");
+    li.appendChild(botaoDePessoa("Adicionar", "principal", () => pedirAmizade(s.id, nome).then(r => {
+      ultimoAviso = Date.now();
+      mostrarLegenda(r === "amigos" ? [`Você e ${nome} agora são amigos`, "Um pode convidar o outro para a sala."]
+        : ["Pedido enviado", `Quando ${nome} aceitar, vocês viram amigos.`]);
+    }), `Adicionar ${nome}`));
+    listaSugestoes.appendChild(li);
+  }
+  $("amigos-sugestoes").hidden = !sugestoes.length;
+}
+
+// O campo "nome de usuário" da tela Amigos.
+async function adicionarAmigo() {
+  const campo = $("amigo-nome");
+  const erro = $("amigos-erro");
+  const botao = $("amigo-adicionar");
+  erro.textContent = "";
+  botao.disabled = true;
+  try {
+    const { resultado, nome } = await pedirAmizadePeloNome(campo.value);
+    campo.value = "";
+    ultimoAviso = Date.now();
+    mostrarLegenda(resultado === "amigos" ? [`Você e ${nome} agora são amigos`, "Um pode convidar o outro para a sala."]
+      : ["Pedido enviado", `Quando ${nome} aceitar, vocês viram amigos.`]);
+    await nomesDe(Object.keys(amigosAgora || {}));
+    desenharAmigos();
+  } catch (e) {
+    erro.textContent = mensagemDeErro(e);
+  } finally {
+    botao.disabled = false;
+  }
+}
+
 // ---------- convites (para quem já tem o app) ----------
 // convites/<identidade de quem é convidado>/<código da sala> = { de, deUid, deId, em }.
-// Quem está na sala escolhe a pessoa numa lista (quem tem nome de usuário no
-// app); o app dela mostra "Fulano está te convidando para jogar!" com o botão
-// de entrar, sem digitar código. Com os avisos ligados, chega também uma
-// notificação com o app fechado: o servidor de avisos manda para os aparelhos
-// em avisos/<identidade>/<aparelho>. As regras só deixam convidar quem está na
-// sala, com o próprio nome.
+// Quem está na sala escolhe a pessoa numa lista (os seus amigos); o app dela
+// mostra "Fulano está te convidando para jogar!" com o botão de entrar, sem
+// digitar código. Com os avisos ligados, chega também uma notificação com o app
+// fechado: o servidor de avisos manda para os aparelhos em
+// avisos/<identidade>/<aparelho>. As regras só deixam convidar quem está na
+// sala, com o próprio nome, e só um amigo.
 
 const VALIDADE_DO_CONVITE = 6 * 60 * 60 * 1000; // convite mais velho que isso não aparece
 let pessoasParaConvidar = []; // [{ id, nome, partidas }]
+let convidarSoAmigos = true;  // false: o banco ainda sem as regras dos amigos (todos aparecem)
 const convidadosAgora = new Set(); // "<código>:<identidade>" já convidados daqui
 
-// Todos com nome de usuário, menos eu e quem já está na sala. Primeiro quem já
-// jogou comigo (mais partidas antes), depois por ordem alfabética.
+// Os amigos (ou, com o banco sem as regras dos amigos, todos com nome de
+// usuário), menos eu e quem já está na sala. Primeiro quem já jogou comigo
+// (mais partidas antes), depois por ordem alfabética.
 function quemDaParaConvidar(todos, p = partida) {
   const u = lerUsuario();
   const eu = u && u.id ? identidadeReal(u.id) : null;
@@ -1144,8 +1627,17 @@ async function abrirConvites() {
   desenharConvites("Procurando quem tem o app…");
   try {
     await usuario();
-    const todos = (await comLimite(lerDoBanco("identidades"))).val() || {};
-    guardarNomesAtuais(todos); // (aproveita: os nomes de agora)
+    const amigos = await lerAmigos();
+    convidarSoAmigos = amigos !== null;
+    let todos;
+    if (amigos === null) { // (o banco ainda sem as regras dos amigos: como antes)
+      todos = (await comLimite(lerDoBanco("identidades"))).val() || {};
+      guardarNomesAtuais(todos); // (aproveita: os nomes de agora)
+    } else {
+      const ids = Object.keys(amigos);
+      const lidos = await Promise.all(ids.map(id => comLimite(lerDoBanco(`identidades/${id}`), 8000).then(s => s.val()).catch(() => null)));
+      todos = Object.fromEntries(ids.map((id, i) => [id, lidos[i]]).filter(([, r]) => r));
+    }
     pessoasParaConvidar = quemDaParaConvidar(todos);
     desenharConvites();
   } catch (e) {
@@ -1186,7 +1678,9 @@ function desenharConvites(mensagem = "") {
   const vazio = $("convidar-vazio");
   vazio.hidden = !!mostrar.length;
   vazio.textContent = mensagem || (pessoasParaConvidar.length ? "Ninguém com esse nome."
+    : convidarSoAmigos ? "Só os seus amigos aparecem aqui, e nenhum está fora da sala. Adicione amigos ou mande o código por mensagem."
     : "Ainda não tem mais ninguém com nome de usuário no app. Mande o código por mensagem.");
+  $("convidar-amigos").hidden = !!mensagem || !convidarSoAmigos;
 }
 
 async function convidar(p, botao = {}) {
@@ -1198,6 +1692,7 @@ async function convidar(p, botao = {}) {
   botao.textContent = "Convidando…";
   const u = lerUsuario();
   try {
+    if (u && convidarSoAmigos) await garantirUsuario(u.nome); // (as regras conferem que o convite é meu, de amigo)
     await comLimite(set(ref(db, `convites/${p.id}/${codigo}`), {
       de: eu.nome, deUid: minhaUid(), ...(u && u.id ? { deId: u.id } : {}), em: serverTimestamp()
     }));
@@ -1537,7 +2032,7 @@ async function acaoJanela(tipo = modoJanela) {
       mostrarLegenda(["Sala criada!", `Passe o código ${sessao.codigo} para os outros jogadores (botão Código).`]);
     }
   } catch (e) {
-    erro.textContent = mensagemDeErro(e);
+    erro.textContent = e && e.cancelado ? "" : mensagemDeErro(e);
   } finally {
     document.querySelectorAll("#janela-familia button").forEach(b => { b.disabled = false; });
   }
@@ -2100,16 +2595,20 @@ async function pularVez(uid, jaConfirmou = false) {
   } catch (e) { avisar(mensagemDeErro(e), "Não deu para pular"); }
 }
 
-// Quantas vezes cada um joga no final (teve a vez pulada mais que os outros que
-// ainda jogam). Quem foi dispensado ou já terminou não conta.
+// Quantas vezes cada um joga no final: teve a vez pulada, ou chegou atrasado e
+// deixou as rodadas perdidas para o final (a "base"), mais que os outros que
+// ainda jogam. Quem foi dispensado ou já terminou não conta.
 function noFinal(p = partida) {
   const dispensados = dispensadosDe(p);
   const pulos = pulosDe(p);
+  const comVezAqui = modoDaSala(p) === "vez"; // (sem vez, ninguém espera ninguém)
   const ativos = jogadoresDe(p).filter(j => !j.terminou && !dispensados[j.uid]);
   if (!ativos.length) return {};
-  const menor = Math.min(...ativos.map(j => pulos[j.uid] || 0));
+  const inteiro = v => (Number.isInteger(v) && v > 0 ? v : 0);
+  const devendo = j => inteiro(pulos[j.uid]) + (comVezAqui ? inteiro(j.base) : 0);
+  const menor = Math.min(...ativos.map(devendo));
   const saida = {};
-  for (const j of ativos) if ((pulos[j.uid] || 0) > menor) saida[j.uid] = (pulos[j.uid] || 0) - menor;
+  for (const j of ativos) if (devendo(j) > menor) saida[j.uid] = devendo(j) - menor;
   return saida;
 }
 // Rodadas que faltam para a partida da sala acabar: as casas vazias de quem
@@ -2245,6 +2744,14 @@ function avisarDaVez() {
   for (const j of jogadoresDe(partida)) {
     const n = j.ultima ? j.ultima.n : 0;
     vistas[j.uid] = n;
+    // chegou agora, atrasado: quando ele joga as rodadas que perdeu
+    if (jogadasVistas && !(j.uid in jogadasVistas) && j.uid !== uid && j.atraso && j.atraso.rodadas > 0) {
+      const r = j.atraso.rodadas;
+      ultimoAviso = Date.now();
+      mostrarLegenda([`${j.nome} entrou na partida`, j.atraso.agora
+        ? (r === 1 ? "Vai jogar agora a rodada que perdeu. Depois, a vez segue." : `Vai jogar agora as ${r} rodadas que perdeu. Depois, a vez segue.`)
+        : (r === 1 ? "Começa na rodada de agora e joga a que perdeu no final." : `Começa na rodada de agora e joga as ${r} que perdeu no final.`)]);
+    }
     if (jogadasVistas && j.uid !== uid && j.ultima && n > (jogadasVistas[j.uid] || 0)) {
       ultimoAviso = Date.now();
       mostrarLegenda([textoDaJogada(j.nome, j.ultima.key, j.ultima.valor),
@@ -2717,6 +3224,7 @@ window.familia = {
   historicoMudou, sincronizarHistorico, registrarNomeSePrecisar, alternarReacoes, reagir, lerRanking,
   abrirChat, fecharChat, enviarMensagem, comecarPartida, voltarParaSala, continuarSemQuemFalta,
   rodadasQueFaltam, abrirConvites, fecharConvites, filtrarConvites, nomesDaSala, lerNomesDaSala,
+  abrirAmigos, adicionarAmigo, amizadesMudaram,
   jogadoresNaSala: () => (partida ? jogadoresDe(partida).filter(j => !dispensadosDe(partida)[j.uid]).length : 0),
   soDadosDoApp: () => !!(sessao && partida && !partida.revelada && !partida.encerrada && soDadosDaSala()),
   ativa: () => !!sessao,
@@ -2733,5 +3241,5 @@ setTimeout(() => {
 }, 2500);
 if (sessao) usuario().then(escutar).catch(e => atualizarBarra(mensagemDeErro(e)));
 usuario().then(escutarFotos).catch(() => {});
-usuario().then(() => { escutarConvites(); publicarAvisosDoConvite(); }).catch(() => {});
+usuario().then(() => { escutarConvites(); escutarAmizades(); publicarAvisosDoConvite(); }).catch(() => {});
 { const t = setTimeout(() => { limparSalasAoAbrir(); porSalasAntigasNaLista(); }, 8000); if (t && t.unref) t.unref(); } // depois de abrir, sem atrasar nada

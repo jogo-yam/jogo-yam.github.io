@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 144;
+const VERSAO = 145;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -776,7 +776,9 @@ function avisarSala() {
 
 let respostaPendente = null;
 
-function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = false, outro = null }) {
+// outroComoBotao: o "outro" vira o segundo botão, do lado do principal (duas
+// escolhas do mesmo peso), e o "não" desce para o link de baixo.
+function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = false, outro = null, outroComoBotao = false }) {
   if (respostaPendente) respostaPendente(false); // só uma pergunta por vez
   document.getElementById("pergunta-titulo").textContent = titulo;
   document.getElementById("pergunta-titulo").hidden = !titulo;
@@ -791,6 +793,12 @@ function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = f
   const botaoOutro = document.getElementById("pergunta-outro");
   botaoOutro.textContent = outro || "";
   botaoOutro.hidden = !outro;
+  const fileira = botaoSim.parentElement;
+  const trocar = !!(outro && outroComoBotao);
+  if (trocar) { fileira.appendChild(botaoOutro); fileira.after(botaoNao); }
+  else { fileira.appendChild(botaoNao); fileira.after(botaoOutro); }
+  botaoOutro.className = trocar ? "" : "link";
+  botaoNao.className = trocar ? "link" : "";
   document.getElementById("janela-pergunta").hidden = false;
   botaoSim.focus();
   return new Promise(resolve => {
@@ -2053,7 +2061,7 @@ async function novoJogo() {
 
 // ---------- telas ----------
 
-const telas = ["tela-inicio", "tela-jogo", "tela-historico", "tela-partida", "tela-estatisticas", "tela-regras", "tela-mais", "tela-ranking"];
+const telas = ["tela-inicio", "tela-jogo", "tela-historico", "tela-partida", "tela-estatisticas", "tela-regras", "tela-mais", "tela-ranking", "tela-amigos"];
 
 // "Como jogar" abre do jogo ou do Mais; o Voltar leva de volta para lá.
 let voltarDasRegrasPara = "tela-jogo";
@@ -2092,6 +2100,7 @@ function voltarDasRegras() {
 
 // Tela "Mais": nome, tema, como jogar, convidar e backup.
 function abrirMais() {
+  if (window.familia) familia.amizadesMudaram(); // (o número de pedidos de amizade)
   mostrarUltimoBackup();
   conferirVersaoNova(); // quem abre o Mais costuma estar olhando a versão
   mostrarTela("tela-mais");
@@ -2108,7 +2117,7 @@ let telaPrincipal = "tela-inicio";
 // do mesmo nível, só aparece.
 const PROFUNDIDADE_DA_TELA = {
   "tela-inicio": 0, "tela-jogo": 0, "tela-mais": 1, "tela-historico": 1,
-  "tela-ranking": 2, "tela-regras": 2, "tela-estatisticas": 2, "tela-partida": 2
+  "tela-ranking": 2, "tela-regras": 2, "tela-estatisticas": 2, "tela-partida": 2, "tela-amigos": 3
 };
 
 function mostrarTela(id) {
@@ -4926,8 +4935,8 @@ if (typeof ResizeObserver === "function") {
 // Quem já usava o app vê uma janelinha com o que mudou; quem está chegando agora
 // vê as boas-vindas (e as novidades ficam marcadas como vistas).
 const CHAVE_NOVIDADES = "yam-novidades";
-const NOVIDADES = "visual-pausas-2026-11"; // trocar quando houver novidades novas para mostrar
-const NOVIDADES_ANTERIORES = "ranking-2026-11"; // quem já viu estas não vê de novo os itens antigos
+const NOVIDADES = "amigos-2026-12"; // trocar quando houver novidades novas para mostrar
+const NOVIDADES_ANTERIORES = "visual-pausas-2026-11"; // quem já viu estas não vê de novo os itens antigos
 
 function fecharNovidades() {
   try { localStorage.setItem(CHAVE_NOVIDADES, NOVIDADES); } catch {}
@@ -5352,10 +5361,10 @@ try {
   if (atalho) history.replaceState(null, "", location.pathname);
 } catch {}
 
-// ---------- ranking geral ----------
-// Para todo mundo que usa o YAM: a maior pontuação de cada jogador (uma por
-// nome de usuário), de uma partida terminada. Cada aparelho publica o recorde
-// do próprio histórico (familia.js); aqui ficam a conta e a tela.
+// ---------- ranking ----------
+// A maior pontuação de cada jogador (uma por nome de usuário), de uma partida
+// terminada: você e os seus amigos. Cada aparelho publica o recorde do próprio
+// histórico (familia.js, que também filtra os amigos); aqui ficam a conta e a tela.
 
 const MAIOR_PONTUACAO = 1948; // a tabela inteira no máximo (o Firebase recusa mais que isso)
 
@@ -5451,8 +5460,8 @@ function mostrarPeriodoRanking() {
   document.querySelectorAll("#ranking-periodo button").forEach(b =>
     b.setAttribute("aria-checked", String(b.dataset.periodo === periodoRanking)));
   document.getElementById("ranking-dica").textContent = periodoRanking === "mes"
-    ? `A melhor partida em sala de cada jogador em ${mes}. Recomeça todo dia 1º.`
-    : "A maior pontuação de cada jogador em partidas na sala, com mais gente. Partidas sozinho não contam.";
+    ? `A melhor partida em sala de você e dos seus amigos em ${mes}. Recomeça todo dia 1º.`
+    : "A maior pontuação de você e dos seus amigos em partidas na sala, com mais gente. Partidas sozinho não contam.";
 }
 
 async function abrirRanking(de = "tela-mais") {
@@ -5466,6 +5475,7 @@ async function abrirRanking(de = "tela-mais") {
   podio.hidden = true;
   meu.hidden = true;
   document.getElementById("ranking-campeao").hidden = true;
+  document.getElementById("ranking-sem-amigos").hidden = true;
   rankingCarregado = null;
   mostrarPeriodoRanking();
   status.textContent = "Carregando o ranking…";
@@ -5508,9 +5518,16 @@ function desenharRanking() {
     meu.textContent = `Você está em ${minhaPosicao + 1}º, com ${todos[minhaPosicao].total} pontos.`;
   }
   const tenho = doMes ? melhorPartidaDoMes(historico, mes) : melhorPartida(historico);
-  status.textContent = !todos.length && !tenho
-    ? (doMes ? `Ninguém terminou uma partida em sala em ${nomeDoMes(mes)} ainda. Seja o primeiro!`
-      : "Ninguém entrou no ranking ainda. Termine uma partida em sala para ser o primeiro!")
+  // só você e os amigos (com o banco ainda sem as regras dos amigos, todos)
+  const soAmigos = !!(rankingCarregado && rankingCarregado.soAmigos);
+  const semAmigos = soAmigos && !rankingCarregado.amigos;
+  document.getElementById("ranking-sem-amigos").hidden = !semAmigos || !u;
+  const quem = soAmigos ? " entre você e seus amigos" : "";
+  status.textContent = semAmigos && u
+    ? "Adicione amigos para ver o ranking com eles. Só você e os seus amigos aparecem aqui."
+    : !todos.length && !tenho
+    ? (doMes ? `Ninguém${quem} terminou uma partida em sala em ${nomeDoMes(mes)} ainda. Seja o primeiro!`
+      : `Ninguém${quem} entrou no ranking ainda. Termine uma partida em sala para ser o primeiro!`)
     : minhaPosicao >= 0 ? ""
     : !u ? "Para entrar no ranking, coloque seu nome em Mais e termine uma partida em sala."
     : tenho ? "Sua pontuação entra no ranking assim que a internet ajudar."
@@ -5576,6 +5593,27 @@ function linhaDoRanking(r, i, eu) {
   li.appendChild(info);
   li.appendChild(elemento("span", "ranking-pontos", String(r.total)));
   return li;
+}
+
+// ---------- amigos ----------
+// A tela fica no familia.js (precisa do banco); aqui, abrir e voltar.
+let voltarDosAmigosPara = "tela-mais";
+
+function abrirAmigos(de = null) {
+  const atual = telas.find(id => !document.getElementById(id).hidden);
+  voltarDosAmigosPara = de || (atual && atual !== "tela-amigos" ? atual : "tela-mais");
+  mostrarTela("tela-amigos");
+  if (window.familia) { familia.abrirAmigos(); return; }
+  document.getElementById("amigos-adicionar").hidden = true;
+  document.getElementById("amigos-status").textContent = "Os amigos precisam de internet. Confira a conexão e tente de novo.";
+  ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes"].forEach(id => { document.getElementById(id).hidden = true; });
+}
+
+function voltarDosAmigos() {
+  if (voltarDosAmigosPara === "tela-ranking") abrirRanking(voltarDoRankingPara); // (a lista de amigos pode ter mudado)
+  else if (voltarDosAmigosPara === "tela-mais") abrirMais();
+  else if (voltarDosAmigosPara === "tela-historico") abrirHistorico();
+  else mostrarTela(voltarDosAmigosPara);
 }
 
 function voltarDoRanking() {

@@ -26,7 +26,9 @@
       "$id": {
         ".write": "auth != null && newData.exists() && newData.child('chave').isString() && root.child('usuarios').child(newData.child('chave').val()).child('dono').val() === auth.uid && root.child('usuarios').child(newData.child('chave').val()).child('id').val() === $id",
         ".validate": "newData.hasChildren(['nome', 'chave']) && newData.child('chave').val().length <= 40 && newData.child('nome').val() === root.child('usuarios').child(newData.child('chave').val()).child('nome').val()",
-        "antigos": { "$chave": { ".validate": "newData.val() === true" } }
+        "antigos": {
+          "$chave": { ".validate": "newData.val() === true" }
+        }
       }
     },
     "ranking": {
@@ -53,11 +55,32 @@
       ".read": "auth != null",
       "$id": {
         "$codigo": {
-          ".write": "auth != null && $codigo.matches(/^[0-9]{5}$/) && (newData.exists() ? (root.child('partidas').child($codigo).child('jogadores').child(auth.uid).child('nome').isString() && root.child('partidas').child($codigo).child('revelada').val() !== true && root.child('partidas').child($codigo).child('encerrada').val() !== true && root.child('identidades').child($id).child('nome').isString()) : (data.child('deUid').val() === auth.uid || data.child('em').val() < now - 21600000 || !root.child('partidas').child($codigo).child('criador').exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)))",
+          ".write": "auth != null && $codigo.matches(/^[0-9]{5}$/) && (newData.exists() ? (root.child('partidas').child($codigo).child('jogadores').child(auth.uid).child('nome').isString() && root.child('partidas').child($codigo).child('revelada').val() !== true && root.child('partidas').child($codigo).child('encerrada').val() !== true && root.child('identidades').child($id).child('nome').isString() && newData.child('deId').isString() && root.child('amigos').child($id).child(newData.child('deId').val()).val() === true && root.child('identidades').child(newData.child('deId').val()).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child(newData.child('deId').val()).child('chave').val()).child('dono').val() === auth.uid) : (data.child('deUid').val() === auth.uid || data.child('em').val() < now - 21600000 || !root.child('partidas').child($codigo).child('criador').exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)))",
           ".validate": "newData.hasChildren(['de', 'deUid', 'em']) && newData.child('de').val() === root.child('partidas').child($codigo).child('jogadores').child(auth.uid).child('nome').val()",
           "de": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
           "deUid": { ".validate": "newData.val() === auth.uid" },
           "deId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "em": { ".validate": "newData.val() === now" },
+          "$outro": { ".validate": false }
+        }
+      }
+    },
+    "amigos": {
+      "$id": {
+        ".read": "auth != null",
+        "$outro": {
+          ".write": "auth != null && (newData.exists() ? ((root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid && (root.child('pedidosAmizade').child($id).child($outro).exists() || root.child('amigos').child($outro).child($id).val() === true)) || (root.child('identidades').child($outro).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($outro).child('chave').val()).child('dono').val() === auth.uid && root.child('pedidosAmizade').child($outro).child($id).exists())) : ((root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid) || (root.child('identidades').child($outro).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($outro).child('chave').val()).child('dono').val() === auth.uid)))",
+          ".validate": "newData.val() === true && $outro !== $id && root.child('identidades').child($outro).child('nome').isString()"
+        }
+      }
+    },
+    "pedidosAmizade": {
+      "$id": {
+        ".read": "auth != null",
+        "$de": {
+          ".write": "auth != null && (newData.exists() ? (root.child('identidades').child($de).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($de).child('chave').val()).child('dono').val() === auth.uid && $de !== $id && root.child('identidades').child($id).child('nome').isString() && root.child('amigos').child($id).child($de).val() !== true) : ((root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid) || (root.child('identidades').child($de).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($de).child('chave').val()).child('dono').val() === auth.uid)))",
+          ".validate": "newData.hasChildren(['nome', 'em']) && newData.child('nome').val() === root.child('identidades').child($de).child('nome').val()",
+          "nome": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
           "em": { ".validate": "newData.val() === now" },
           "$outro": { ".validate": false }
         }
@@ -81,13 +104,17 @@
       "$codigo": {
         ".read": "auth != null",
         ".write": "auth != null && !newData.exists() && data.child('criadaEm').isNumber() && data.child('criadaEm').val() < now - 259200000",
-        "criador": { ".write": "auth != null && newData.val() === auth.uid && (!data.exists() || (data.parent().child('jogadores').child(data.val()).child('chave').isString() && root.child('usuarios').child(data.parent().child('jogadores').child(data.val()).child('chave').val()).child('dono').val() === auth.uid))" },
+        "criador": {
+          ".write": "auth != null && newData.val() === auth.uid && (!data.exists() || (data.parent().child('jogadores').child(data.val()).child('chave').isString() && root.child('usuarios').child(data.parent().child('jogadores').child(data.val()).child('chave').val()).child('dono').val() === auth.uid))"
+        },
         "criadaEm": { ".write": "auth != null && !data.exists()" },
         "iniciada": { ".write": "auth != null && data.parent().child('criador').val() === auth.uid", ".validate": "newData.isBoolean()" },
         "revelada": { ".write": "auth != null && newData.val() === true" },
         "encerrada": { ".write": "auth != null && newData.val() === true && data.parent().child('criador').val() === auth.uid" },
         "nomes": {
-          "$chave": { ".write": "auth != null && (!data.exists() || data.val() === auth.uid || root.child('usuarios').child($chave).child('dono').val() === auth.uid) && (!newData.exists() || (newData.val() === auth.uid && root.child('usuarios').child($chave).child('dono').val() === auth.uid))" }
+          "$chave": {
+            ".write": "auth != null && (!data.exists() || data.val() === auth.uid || root.child('usuarios').child($chave).child('dono').val() === auth.uid) && (!newData.exists() || (newData.val() === auth.uid && root.child('usuarios').child($chave).child('dono').val() === auth.uid))"
+          }
         },
         "jogadores": {
           "$uid": {
@@ -96,7 +123,9 @@
             "nome": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
             "casas": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 52 && newData.val() % 1 === 0" },
             "base": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000 && newData.val() % 1 === 0" },
-            "pulos": { "$outro": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000 && newData.val() % 1 === 0" } }
+            "pulos": {
+              "$outro": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000 && newData.val() % 1 === 0" }
+            }
           }
         }
       }

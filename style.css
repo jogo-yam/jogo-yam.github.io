@@ -3640,8 +3640,9 @@ td.mudou { animation: mudou 0.7s ease-out; }
 .sala-espera-jogadores li.fora small { color: var(--erro, #c0392b); font-weight: 700; }
 #sala-espera-sem-eles { margin-top: 8px; }
 #sala-espera-sem-eles[hidden] { display: none; }
-#pergunta-outro { display: block; margin: 12px auto 0; }
-#pergunta-outro[hidden] { display: none; }
+#pergunta-outro, #pergunta-nao.link { display: block; margin: 12px auto 0; }
+.fim-acoes #pergunta-outro { display: inline-block; margin: 0; }
+#pergunta-outro[hidden], #pergunta-nao[hidden] { display: none; }
 
 /* ---------- pódio: destaques da partida ---------- */
 .podio-destaques {
@@ -4105,6 +4106,54 @@ tbody td.riscando::after {
 }
 :root[data-letra="grande"] #total-geral-final[data-rodadas]::before { font-size: 12px; }
 :root[data-letra="grande"] #total-geral-final[data-rodadas]::after { font-size: 15px; }
+
+/* ---------- amigos ---------- */
+.amigos { flex: 0 1 auto; min-height: 0; overflow: auto; width: 100%; max-width: 700px; margin: 0 auto; padding-bottom: 8px; }
+.amigos-dica { margin: 4px 2px 10px; text-align: left; }
+.amigos-eu { margin: 0 2px 12px; font-size: 15px; color: var(--texto-suave); }
+.amigos-eu strong { color: var(--texto); }
+.adicionar-amigo { display: flex; gap: 8px; margin: 0 0 6px; }
+.adicionar-amigo input {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  margin: 0;
+  padding: 0 12px;
+  border: 2px solid var(--borda);
+  border-radius: 10px;
+  font-size: 16px;
+  color: var(--texto);
+  background: var(--fundo);
+}
+.adicionar-amigo input:focus { border-color: var(--acento); outline: none; }
+.adicionar-amigo button { flex: none; margin: 0; }
+.amigos-erro { min-height: 0; margin: 0 0 6px; }
+.amigos-erro:empty, .amigos-status:empty { display: none; }
+.amigos .bloco h2 { margin-bottom: 8px; }
+.lista-amigos { max-height: none; overflow: visible; margin-bottom: 4px; }
+.lista-amigos .jogador-sala { min-width: 0; }
+.nome-amigo { display: flex; flex-direction: column; min-width: 0; }
+.nome-amigo small { font-size: 12px; font-weight: 600; color: var(--texto-suave); }
+.botoes-amigo { display: flex; flex: none; align-items: center; gap: 4px; }
+.lista-amigos button.link { min-height: 36px; padding: 6px 8px; font-size: 14px; color: var(--texto-suave); }
+.amigos-contador {
+  display: inline-block;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--perigo);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  vertical-align: 2px;
+}
+.amigos-contador:empty { display: none; }
+.ranking-sem-amigos { display: block; margin: 4px auto 16px; }
+.convidar-amigos { display: block; margin: -4px auto 10px; }
 
 /* ---------- convidar para a sala (quem já tem o app) ---------- */
 .caixa-convidar { max-width: 380px; }
