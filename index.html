@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=145">
+  <link rel="manifest" href="manifest.json?v=146">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=145">
+  <link rel="stylesheet" href="style.css?v=146">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -484,7 +484,8 @@
         <li>Se você colocar uma foto de perfil, ela vai pequena para a nuvem (com nome de usuário) e quem usa o
           YAM a vê no lugar da sua inicial. Para tirar, é só tocar em Tirar foto.</li>
         <li>No ranking aparecem só você e os seus amigos, com o nome de usuário e a maior pontuação em sala. Só amigos
-          podem te convidar para uma sala. Se você trocar de nome, quem jogou com você passa a ver o nome novo no
+          podem te convidar para uma sala, e eles veem quando você está com o app aberto (online) ou quando foi
+          visto pela última vez. Se você trocar de nome, quem jogou com você passa a ver o nome novo no
           histórico e nas estatísticas.</li>
       </ul>
     </div>
@@ -812,7 +813,7 @@
     <h2 id="novidades-titulo">Novidades no YAM</h2>
     <ul class="lista-novidades">
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg></span>
-        <span><strong>Amigos</strong>Em Mais → Amigos: adicione pelo nome de usuário ou entre quem já jogou com você.</span></li>
+        <span><strong>Amigos</strong>Em Mais → Amigos: adicione pelo nome de usuário ou entre quem já jogou com você. Quem está online aparece com o pontinho verde.</span></li>
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg></span>
         <span><strong>Ranking e convites só com amigos</strong>O ranking mostra você e os seus amigos, e só eles podem te convidar para uma sala.</span></li>
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ampulheta"/></svg></span>
@@ -887,7 +888,7 @@
   </div>
 </div>
 
-<script src="app.js?v=145"></script>
+<script src="app.js?v=146"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -901,7 +902,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=145"></script>
+<script type="module" src="familia.js?v=146"></script>
 
 <!-- Service Worker -->
 <script>

@@ -86,6 +86,18 @@
         }
       }
     },
+    "presenca": {
+      "$id": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['on', 'em'])",
+          "on": { ".validate": "newData.isBoolean()" },
+          "em": { ".validate": "newData.isNumber()" },
+          "$outro": { ".validate": false }
+        }
+      }
+    },
     "avisos": {
       "$id": {
         ".read": "auth != null",

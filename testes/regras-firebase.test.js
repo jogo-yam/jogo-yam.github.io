@@ -261,3 +261,19 @@ test("regras: amigos — pedir, aceitar (os dois lados), recusar, cancelar e des
   assert.equal(await gravar("uidGil", "pedidosAmizade/jhel/jgil", pedido()), "negado");
   assert.equal(await gravar("uidGilTablet", "pedidosAmizade/jhel/jgil", pedido()), "ok");
 });
+
+test("regras: presença (online) só no próprio aparelho, de quem é dono do nome; com login, lê", { skip: pular }, async () => {
+  await gravar("admin", "identidades/jivo", { nome: "Ivo", chave: "ivo" });
+  await gravar("admin", "usuarios/ivo", { dono: "uidIvo", segredo: "3".repeat(64), nome: "Ivo" });
+  const agora = { on: true, em: { ".sv": "timestamp" } };
+  assert.equal(await gravar("uidIvo", "presenca/jivo/uidIvo", agora), "ok");
+  assert.equal(await mudar("uidIvo", "presenca/jivo/uidIvo", { on: false }), "ok", "minimizou");
+  assert.equal(await gravar("uidX", "presenca/jivo/uidX", agora), "negado", "quem não é dono do nome");
+  assert.equal(await gravar("uidX", "presenca/jivo/uidIvo", agora), "negado", "no aparelho dos outros");
+  assert.equal(await gravar("uidIvo", "presenca/jivo/uidIvo", { on: "sim", em: 1 }), "negado");
+  assert.equal(await gravar("uidIvo", "presenca/jivo/uidIvo", { ...agora, lixo: 1 }), "negado");
+  assert.equal((await ler("uidQualquer", "presenca/jivo")).uidIvo.on, false, "com login, lê");
+  await gravar("admin", "usuarios/ivo/dono", "uidIvoTablet");
+  assert.equal(await gravar("uidIvo", "presenca/jivo/uidIvo", agora), "negado", "o nome foi para o tablet");
+  assert.equal(await apagar("uidIvo", "presenca/jivo/uidIvo"), "ok", "o próprio aparelho sempre pode apagar");
+});

@@ -1373,10 +1373,10 @@ tbody tr td.piscar {
 }
 
 /* total de coluna ainda sem jogada */
+/* (só a letra fica clara: com opacity a borda de baixo apagava junto) */
 tr td.total-vazio {
-  color: var(--texto-suave);
+  color: color-mix(in srgb, var(--texto-suave) 60%, transparent);
   font-weight: normal;
-  opacity: 0.6;
 }
 
 /* bônus garantido: a casa fica dourada */
@@ -1542,6 +1542,15 @@ button:disabled {
   white-space: nowrap;
 }
 #tela-jogo .acoes-jogo .botao-dados { padding: 10px 12px; font-size: 20px; line-height: 1; }
+/* se um botão não cabe (letra maior do celular, "Sair da sala"), o app aperta
+   a fileira; se nem assim, o Desfazer fica só com o ícone (ajustarBotoesDeBaixo) */
+#tela-jogo .acoes-jogo button { overflow: hidden; }
+#tela-jogo .acoes-jogo.apertada { gap: 5px; }
+#tela-jogo .acoes-jogo.apertada button { padding: 10px 2px; font-size: 14px; letter-spacing: -0.2px; }
+#tela-jogo .acoes-jogo.apertada .botao-dados { padding: 10px 9px; font-size: 20px; letter-spacing: 0; }
+#tela-jogo .acoes-jogo.apertada #botao-desfazer .icone { margin-right: 0.2em; }
+#tela-jogo .acoes-jogo.so-icone #botao-desfazer { font-size: 0; }
+#tela-jogo .acoes-jogo.so-icone #botao-desfazer .icone { width: 22px; height: 22px; margin: 0; vertical-align: middle; }
 
 /* dados virtuais */
 .janela.janela-baixo {
@@ -4134,6 +4143,7 @@ tbody td.riscando::after {
 .lista-amigos .jogador-sala { min-width: 0; }
 .nome-amigo { display: flex; flex-direction: column; min-width: 0; }
 .nome-amigo small { font-size: 12px; font-weight: 600; color: var(--texto-suave); }
+.nome-amigo small.presenca.on { color: var(--acento); } /* "online", junto do pontinho verde */
 .botoes-amigo { display: flex; flex: none; align-items: center; gap: 4px; }
 .lista-amigos button.link { min-height: 36px; padding: 6px 8px; font-size: 14px; color: var(--texto-suave); }
 .amigos-contador {

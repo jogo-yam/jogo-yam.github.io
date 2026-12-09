@@ -653,3 +653,27 @@ test("sala simulada: amigos — pedir pelo nome, aceitar, ranking só com amigos
   assert.equal(banco.ler("pedidosAmizade/jdani/jana"), null);
   assert.equal(banco.ler("amigos/jana/jdani"), null);
 });
+
+test("sala simulada: amigos online — o app aberto avisa, os amigos veem online ou quando foi visto", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const dani = celular(banco, "uidDani", "Dani");
+  comId(banco, dani, "jdani");
+  await ficarAmigos(ana, "jana", dani, "jdani");
+  dani.familia("escutarAmizades()");
+  ana.familia("escutarAmizades()");
+  await assentar(300);
+  const meu = banco.ler("presenca/jdani/uidDani");
+  assert.equal(meu && meu.on, true, "Dani com o app aberto: online");
+  assert.ok(banco.aoCair.get("uidDani").has("presenca/jdani/uidDani"), "se a conexão cair, o Firebase grava offline");
+  assert.deepEqual({ ...ana.familia('presencaDoAmigo("jdani")') }, { on: true, texto: "online" });
+  // Dani fechou o app há 5 minutos
+  banco.gravar("admin", { "presenca/jdani/uidDani": { on: false, em: Date.now() - 5 * 60000 } });
+  await assentar();
+  assert.deepEqual({ ...ana.familia('presencaDoAmigo("jdani")') }, { on: false, texto: "offline · visto há 5 min" });
+  // deixou de ser amigo: para de ouvir
+  await ana.familia('desfazerAmizade("jdani")');
+  await assentar();
+  assert.equal(ana.familia('presencaDoAmigo("jdani")'), null);
+});

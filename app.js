@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 145;
+const VERSAO = 146;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2037,6 +2037,37 @@ function atualizarBotaoNovoJogo() {
   const situacao = situacaoDoJogo();
   botao.textContent = { sala: "Sair da sala", andamento: "Novo jogo", terminada: "Novo jogo", vazia: "Novo jogo" }[situacao];
   botao.disabled = situacao === "vazia";
+  atualizarBotaoDados();
+  ajustarBotoesDeBaixo();
+}
+
+// Partida acabou (tabela cheia, ou a sala já mostrou o pódio): os dados ficam
+// bloqueados. Desfazer a última casa libera de novo.
+function dadosBloqueados() {
+  if (partidaCompleta()) return true;
+  try { return !!(window.familia && familia.ativa() && familia.revelada()); } catch { return false; }
+}
+
+function atualizarBotaoDados() {
+  const botao = document.querySelector(".botao-dados");
+  if (!botao) return;
+  const bloqueado = dadosBloqueados();
+  botao.disabled = bloqueado;
+  botao.setAttribute("aria-label", bloqueado ? "Dados (a partida acabou)" : "Dados");
+  const janela = document.getElementById("janela-dados");
+  if (bloqueado && janela && !janela.hidden) janela.hidden = true;
+}
+
+// Fileira de baixo do jogo (Novo jogo, Desfazer, dados, Histórico): mede se o
+// texto de algum botão vaza (letra maior em alguns Android, "Sair da sala").
+// Vazou: aperta a fileira; vazou de novo: o Desfazer fica só com o ícone.
+function ajustarBotoesDeBaixo() {
+  const fileira = document.querySelector("#tela-jogo .acoes-jogo");
+  if (!fileira || !fileira.offsetWidth) return;
+  fileira.classList.remove("apertada", "so-icone");
+  const vaza = () => [...fileira.children].some(b => b.scrollWidth > b.clientWidth + 1);
+  if (vaza()) fileira.classList.add("apertada");
+  if (vaza()) fileira.classList.add("so-icone");
 }
 
 async function novoJogo() {
@@ -3749,6 +3780,7 @@ function sortearFace() {
 }
 
 function abrirDados() {
+  if (dadosBloqueados()) return;
   if (!podeJogarAgora()) return;
   sairDoModoMarcar();
   if (dadosParaNovaVez) novaVez();
@@ -4920,6 +4952,12 @@ function caberNaTela(moldura) {
   }
   moldura.style.setProperty("--linha", `${LINHA_NORMAL}px`); // não cabe nem apertando: rola
 }
+
+if (typeof ResizeObserver === "function") {
+  const fileira = document.querySelector("#tela-jogo .acoes-jogo");
+  if (fileira) new ResizeObserver(() => ajustarBotoesDeBaixo()).observe(fileira);
+}
+try { Promise.resolve(document.fonts && document.fonts.ready).then(() => ajustarBotoesDeBaixo()).catch(() => {}); } catch {}
 
 if (typeof ResizeObserver === "function") {
   const observador = new ResizeObserver(mudancas => {

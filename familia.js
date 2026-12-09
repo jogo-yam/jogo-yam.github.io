@@ -1214,6 +1214,7 @@ async function lerAmigos() {
 
 // Ouve a minha lista de amigos e os pedidos que chegam (com o app aberto).
 function escutarAmizades() {
+  publicarPresenca();
   const id = minhaIdentidade();
   if (id === amizadesDe || !auth.currentUser) return;
   if (Date.now() - amizadesFalharamEm < 5 * 60 * 1000) return;
@@ -1224,6 +1225,7 @@ function escutarAmizades() {
   pararAmigos = onValue(ref(db, `amigos/${id}`), snap => {
     const lista = snap.val() || {};
     amigosAgora = Object.fromEntries(Object.keys(lista).filter(k => lista[k] === true).map(k => [k, true]));
+    escutarPresencaDosAmigos();
     amizadesMudaram();
   }, falhou);
   pararPedidos = onValue(ref(db, `pedidosAmizade/${id}`), snap => {
@@ -1239,6 +1241,96 @@ function pararDeOuvirAmizades() {
   pararAmigos = pararPedidos = null;
   amigosAgora = null;
   pedidosAgora = {};
+  escutarPresencaDosAmigos();
+}
+
+// ---------- quem está online ----------
+// presenca/<identidade>/<aparelho> = { on, em }. Com o app aberto e à vista,
+// on = true; ao minimizar (ou cair a conexão: o próprio Firebase grava, pelo
+// onDisconnect), on = false e em = quando saiu. Os amigos veem "online" (com o
+// pontinho verde) ou "visto há 2 h". As regras só deixam o dono do nome gravar.
+let presencaDe = null;       // a identidade que este aparelho está publicando
+let presencaRef = null;
+let pararConectado = null;
+const presencaDosAmigos = {}; // identidade -> { on, em }
+const ouvintesDePresenca = new Map(); // identidade -> parar de ouvir
+let presencaNegada = false;  // o banco ainda sem as regras da presença: não mostra nada
+
+function publicarPresenca() {
+  const id = minhaIdentidade();
+  if (id === presencaDe || !auth.currentUser) return;
+  pararPresenca();
+  presencaDe = id;
+  if (!id) return;
+  const meu = ref(db, `presenca/${id}/${auth.currentUser.uid}`);
+  presencaRef = meu;
+  pararConectado = onValue(ref(db, ".info/connected"), snap => {
+    if (snap.val() !== true || presencaRef !== meu) return;
+    onDisconnect(meu).update({ on: false, em: serverTimestamp() })
+      .then(() => marcarPresenca())
+      .catch(() => {}); // (outro aparelho é o dono do nome, ou o banco sem as regras)
+  });
+}
+
+function marcarPresenca() {
+  if (!presencaRef) return;
+  update(presencaRef, { on: document.visibilityState !== "hidden", em: serverTimestamp() }).catch(() => {});
+}
+
+function pararPresenca() {
+  if (pararConectado) pararConectado();
+  pararConectado = null;
+  if (presencaRef) {
+    const velho = presencaRef;
+    update(velho, { on: false, em: serverTimestamp() }).catch(() => {});
+    onDisconnect(velho).cancel().catch(() => {});
+  }
+  presencaRef = null;
+  presencaDe = null;
+}
+
+document.addEventListener("visibilitychange", marcarPresenca);
+
+// Ouve a presença de cada amigo (e para de ouvir quem deixou de ser amigo).
+function escutarPresencaDosAmigos() {
+  const ids = new Set(presencaNegada ? [] : Object.keys(amigosAgora || {}));
+  for (const [id, parar] of ouvintesDePresenca) {
+    if (ids.has(id)) continue;
+    parar();
+    ouvintesDePresenca.delete(id);
+    delete presencaDosAmigos[id];
+  }
+  for (const id of ids) {
+    if (ouvintesDePresenca.has(id)) continue;
+    ouvintesDePresenca.set(id, onValue(ref(db, `presenca/${id}`), snap => {
+      presencaDosAmigos[id] = resumoDaPresenca(snap.val());
+      amizadesMudaram();
+    }, () => { presencaNegada = true; escutarPresencaDosAmigos(); amizadesMudaram(); }));
+  }
+}
+
+// Os aparelhos da pessoa: online se algum está; "visto" é a saída mais recente.
+function resumoDaPresenca(v) {
+  let on = false, em = 0;
+  for (const d of Object.values(v || {})) {
+    if (!d || typeof d !== "object") continue;
+    if (d.on === true) on = true;
+    if (typeof d.em === "number" && d.em > em) em = d.em;
+  }
+  return { on, em };
+}
+
+// null (não sabe), ou { on, texto }: "online", "visto há 5 min", "offline"...
+function presencaDoAmigo(id) {
+  const p = presencaDosAmigos[id];
+  if (!p) return null;
+  if (p.on) return { on: true, texto: "online" };
+  if (!p.em) return { on: false, texto: "offline" };
+  const min = Math.max(0, Math.round((Date.now() - p.em) / 60000));
+  const quando = min < 2 ? "agora há pouco" : min < 60 ? `há ${min} min`
+    : min < 24 * 60 ? `há ${Math.round(min / 60)} h`
+    : min < 48 * 60 ? "ontem" : `há ${Math.min(30, Math.round(min / (24 * 60)))} dias`;
+  return { on: false, texto: `offline · visto ${quando}` };
 }
 
 // Os pedidos que valem: com nome, de outra pessoa, e de quem ainda não é amigo.
@@ -1266,7 +1358,9 @@ function anotarPedidoFeito(id, nome) {
 function amizadesMudaram() {
   const n = pedidosRecebidos().length;
   document.querySelectorAll(".amigos-contador").forEach(el => { el.textContent = n > 9 ? "9+" : n || ""; });
-  if ($("tela-amigos") && !$("tela-amigos").hidden) desenharAmigos();
+  if ($("tela-amigos") && !$("tela-amigos").hidden && !carregandoAmigos) desenharAmigos();
+  // a lista de convidar, aberta e já carregada: o online de cada um muda na hora
+  if ($("janela-convidar") && !$("janela-convidar").hidden && pessoasParaConvidar.length) desenharConvites();
 }
 
 // Este aparelho como dono do nome de usuário (as regras só deixam o dono mexer
@@ -1467,14 +1561,18 @@ function sugestoesDeAmigos() {
   return [...lista.values()].filter(p => p.id && p.id !== eu && !ja.has(p.id));
 }
 
-function linhaDePessoa(id, nome, detalhe = "") {
+// presenca: { on, texto } (amigos) ou null
+function linhaDePessoa(id, nome, detalhe = "", presenca = null) {
   const li = document.createElement("li");
   const quem = document.createElement("span");
   quem.className = "jogador-sala";
   const texto = elemento("span", "nome-amigo");
   texto.append(elemento("span", "nome-sala", nome || "Alguém"));
-  if (detalhe) texto.append(elemento("small", "", detalhe));
-  quem.append(avatar(nome || "?", null, "avatar", id), texto);
+  if (presenca) texto.append(elemento("small", presenca.on ? "presenca on" : "presenca", presenca.texto));
+  else if (detalhe) texto.append(elemento("small", "", detalhe));
+  const bolinha = avatar(nome || "?", null, "avatar", id);
+  quem.append(presenca ? comPontinho(bolinha, presenca.on) : bolinha, texto);
+  if (presenca && presenca.on) bolinha.title = "Online agora";
   li.appendChild(quem);
   return li;
 }
@@ -1519,12 +1617,16 @@ function desenharAmigos(mensagem = "") {
   $("amigos-pedidos").hidden = !recebidos.length;
 
   // os amigos
-  const amigos = Object.keys(amigosAgora || {}).map(id => ({ id, nome: nomeDaPessoa(id) || nomeDaPessoa(identidadeReal(id)) }))
-    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  // (quem está online primeiro)
+  const amigos = Object.keys(amigosAgora || {})
+    .map(id => ({ id, nome: nomeDaPessoa(id) || nomeDaPessoa(identidadeReal(id)), presenca: presencaDoAmigo(id) }))
+    .sort((a, b) => (b.presenca && b.presenca.on ? 1 : 0) - (a.presenca && a.presenca.on ? 1 : 0) ||
+      a.nome.localeCompare(b.nome, "pt-BR"));
   const listaAmigos = $("lista-amigos");
   listaAmigos.innerHTML = "";
+  const online = amigos.filter(a => a.presenca && a.presenca.on).length;
   for (const a of amigos) {
-    const li = linhaDePessoa(identidadeReal(a.id), a.nome);
+    const li = linhaDePessoa(identidadeReal(a.id), a.nome, "", a.presenca);
     li.appendChild(botaoDePessoa("Desfazer", "link", async () => {
       if (!await confirmar(`Desfazer a amizade com ${a.nome}?`,
         "Vocês saem do ranking um do outro e não podem mais se convidar para a sala.", "Desfazer", true)) return;
@@ -1534,7 +1636,8 @@ function desenharAmigos(mensagem = "") {
   }
   listaAmigos.hidden = !amigos.length;
   $("amigos-vazio").hidden = !!amigos.length;
-  $("amigos-titulo-lista").textContent = amigos.length ? `Seus amigos (${amigos.length})` : "Seus amigos";
+  $("amigos-titulo-lista").textContent = !amigos.length ? "Seus amigos"
+    : online ? `Seus amigos (${amigos.length}, ${online} online)` : `Seus amigos (${amigos.length})`;
 
   // os que eu pedi
   const feitos = pedidosFeitos();
@@ -1615,7 +1718,8 @@ function quemDaParaConvidar(todos, p = partida) {
     if (id === eu || naSala.has(id)) continue;
     lista.push({ id, nome: r.nome, partidas: jogaram.get(id) || 0 });
   }
-  return lista.sort((a, b) => b.partidas - a.partidas || a.nome.localeCompare(b.nome, "pt-BR"));
+  const on = p => (presencaDosAmigos[p.id] && presencaDosAmigos[p.id].on ? 1 : 0);
+  return lista.sort((a, b) => on(b) - on(a) || b.partidas - a.partidas || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
 async function abrirConvites() {
@@ -1658,12 +1762,13 @@ function desenharConvites(mensagem = "") {
   lista.innerHTML = "";
   const busca = chaveDoNome($("convidar-busca").value || "");
   const mostrar = mensagem ? [] : pessoasParaConvidar.filter(p => !busca || chaveDoNome(p.nome).includes(busca));
+  const on = p => (convidarSoAmigos && presencaDosAmigos[p.id] && presencaDosAmigos[p.id].on ? 1 : 0);
+  mostrar.sort((a, b) => on(b) - on(a)); // (quem está online primeiro; o resto na ordem de antes)
   $("convidar-busca").hidden = pessoasParaConvidar.length < 8;
   for (const p of mostrar) {
     const li = document.createElement("li");
-    const quem = document.createElement("span");
-    quem.className = "jogador-sala";
-    quem.append(avatar(p.nome, null, "avatar", p.id), elemento("span", "nome-sala", p.nome));
+    const presenca = convidarSoAmigos ? presencaDoAmigo(p.id) : null;
+    const quem = linhaDePessoa(p.id, p.nome, "", presenca).firstChild;
     const botao = document.createElement("button");
     const feito = !!sessao && convidadosAgora.has(`${sessao.codigo}:${p.id}`);
     botao.className = feito ? "convidado" : "principal";
