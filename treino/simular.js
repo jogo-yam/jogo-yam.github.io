@@ -1,5 +1,6 @@
 // Joga partidas com a dica, em paralelo (um processo por núcleo).
 // node treino/simular.js <jogos> '<parametros json>'  ->  média, erro, riscadas, média de cada casa
+// node treino/simular.js <jogos> treino/rede.txt       ->  o mesmo, jogando com a rede
 const { Worker, isMainThread, parentPort, workerData } = require("worker_threads");
 const os = require("os");
 const Dica = require("../dica.js");
@@ -10,7 +11,7 @@ function sorteador(semente) {
 }
 
 function jogar({ jogos, p, semente }) {
-  const nota = Dica.notaHeuristica(p);
+  const nota = p.rede ? Dica.notaDaRede(Dica.redeDeTexto(p.rede)) : Dica.notaHeuristica(p);
   const sortear = sorteador(semente);
   const soma = new Float64Array(52);
   let total = 0, total2 = 0, riscadas = 0;
@@ -25,7 +26,7 @@ function jogar({ jogos, p, semente }) {
 if (!isMainThread) {
   parentPort.postMessage(jogar(workerData));
 } else {
-  module.exports = async function simular(jogos, p, semente = null, nucleos = os.cpus().length) {
+  module.exports = async function simular(jogos, p, semente = null, nucleos = Number(process.env.NUCLEOS || os.cpus().length)) {
     const partes = Array.from({ length: nucleos }, (_, i) => Math.floor(jogos / nucleos) + (i < jogos % nucleos ? 1 : 0)).filter(Boolean);
     const res = await Promise.all(partes.map((n, i) => new Promise((ok, erro) => {
       const w = new Worker(__filename, { workerData: { jogos: n, p, semente: semente === null ? (Math.random() * 2 ** 32) ^ (i * 2654435761) : (semente + i * 7919) >>> 0 } });
@@ -42,7 +43,8 @@ if (!isMainThread) {
   };
   if (require.main === module) {
     const jogos = Number(process.argv[2] || 1000);
-    const p = JSON.parse(process.argv[3]);
+    const arg = process.argv[3];
+    const p = arg.endsWith(".txt") ? { rede: require("fs").readFileSync(arg, "utf8").trim() } : JSON.parse(arg);
     const t = Date.now();
     module.exports(jogos, p).then(r => {
       console.log(`${jogos} partidas em ${((Date.now() - t) / 1000).toFixed(1)} s: média ${r.media.toFixed(1)} ±${r.erro.toFixed(1)}, riscadas ${r.riscadas.toFixed(1)}`);

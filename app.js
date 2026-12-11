@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 153;
+const VERSAO = 154;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4031,8 +4031,8 @@ function desistirDoDesafio() {
 // Fora de sala e fora do desafio, a janela dos dados diz o que fazer: segurar
 // quais e rolar de novo, ou marcar onde. A conta fica no dica.js: para cada um
 // dos 252 jeitos de os dados caírem, o melhor em cada jogada; o resto da
-// partida entra por quanto cada casa costuma render (os números abaixo foram
-// ajustados em centenas de milhares de partidas simuladas: ver treino/).
+// partida entra por uma rede neural que estima quantos pontos a tabela ainda
+// rende (treinada em milhões de partidas simuladas: ver treino/).
 const ALVO_DA_LINHA = { 9: "a Quadra", 10: "o Full", 11: "a Sequência menor", 12: "a Sequência maior", 13: "o MIN", 14: "o MAX", 15: "o YAM" };
 
 function dicaDisponivel() {
@@ -4041,28 +4041,6 @@ function dicaDisponivel() {
   } catch { return false; }
 }
 
-const PARAMETROS_DA_DICA = {
-  rende: { // quanto cada casa costuma render (linha → [↓, ↑, D, S])
-    0: [1, 3, 2, 1.3],
-    1: [5, 4, 5.7, 5.5],
-    2: [9, 8.9, 9.1, 6.5],
-    3: [12.2, 13.8, 13.1, 8.8],
-    4: [13.1, 17.3, 14.3, 11],
-    5: [15.2, 18, 24.2, 12.6],
-    9: [23.5, 9.7, 36.7, 16.3],
-    10: [41.5, 23.6, 52.9, 32],
-    11: [11.8, 7.1, 47.5, 32.4],
-    12: [17.3, 16.6, 51, 31.5],
-    13: [18, 18, 25.3, 17.4],
-    14: [25, 25, 25, 20.1],
-    15: [4.2, 2.2, 44, 1.9]
-  },
-  pesoBonus: 4,   // marcar que garante (ou perde) o bônus
-  minFolgado: 21, // MIN acima disso, com o MAX vazio, aperta o MAX
-  maxFolgado: 23, // MAX abaixo disso, com o MIN vazio, aperta o MIN
-  empurrao: 4      // a subida só abre depois da descida
-};
-
 // O plano da vez (o melhor para cada jeito de os dados caírem) só muda com a tabela.
 let planoDaDica = null;
 let planoDaDicaPara = "";
@@ -4070,7 +4048,7 @@ function planoDaVez() {
   const para = JSON.stringify(state);
   if (para !== planoDaDicaPara) {
     const tab = Dica.daTabelaDoApp(state);
-    planoDaDica = Dica.planejar(tab, Dica.notaHeuristica(PARAMETROS_DA_DICA)(tab));
+    planoDaDica = Dica.planejar(tab, Dica.notaPadrao()(tab));
     planoDaDicaPara = para;
   }
   return planoDaDica;

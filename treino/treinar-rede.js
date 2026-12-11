@@ -50,7 +50,8 @@ if (!isMainThread) {
 } else {
   const [, , arqHeur, saida, minutos = "60", inicial] = process.argv;
   const heuristica = JSON.parse(fs.readFileSync(arqHeur, "utf8"));
-  const nucleos = os.cpus().length;
+  // (NUCLEOS: quantos processos; usar todos esquenta o PC por horas)
+  const nucleos = Number(process.env.NUCLEOS || Math.max(1, Math.floor(os.cpus().length / 2)));
   const fim = Date.now() + Number(minutos) * 60000;
 
   async function partidas(jogos, rede) {
@@ -124,8 +125,10 @@ if (!isMainThread) {
       log(`erro ${aprender(lotes, 0.002, 3).toFixed(1)} pontos`);
       anteriores = lotes;
     }
-    let melhor = -Infinity;
-    for (let volta = 1; Date.now() < fim; volta++) {
+    // a melhor média até agora fica guardada (para retomar o treino se parar no meio)
+    const arqMelhor = `${saida}-melhor.json`;
+    let melhor = fs.existsSync(arqMelhor) ? JSON.parse(fs.readFileSync(arqMelhor, "utf8")).media : -Infinity;
+    for (let volta = Number(process.env.VOLTA_INICIAL || 1); Date.now() < fim; volta++) {
       // 2) joga com a rede de agora e aprende com essas partidas (e as da volta anterior)
       const lotes = await partidas(Number(process.env.JOGOS_VOLTA || 8000), rede);
       const jogou = R.paraTexto(rede); // a rede que jogou estas partidas
@@ -135,7 +138,7 @@ if (!isMainThread) {
       anteriores = lotes;
       log(`volta ${volta}: média ${media.toFixed(1)}, erro ${erro.toFixed(1)}`);
       fs.writeFileSync(`${saida}-ultima.txt`, R.paraTexto(rede));
-      if (media > melhor) { melhor = media; fs.writeFileSync(`${saida}.txt`, jogou); }
+      if (media > melhor) { melhor = media; fs.writeFileSync(`${saida}.txt`, jogou); fs.writeFileSync(arqMelhor, JSON.stringify({ media, volta })); }
     }
   })();
 }
