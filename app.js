@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 152;
+const VERSAO = 153;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4028,32 +4028,12 @@ function desistirDoDesafio() {
 }
 
 // ---------- dica de jogada ----------
-// Fora de sala e fora do desafio, o botão "Dica" diz o que fazer com os dados:
-// segurar quais e rolar de novo, ou marcar onde. Pesa todas as mãos possíveis
-// (os 252 jeitos de cair 5 dados, sem contar a ordem) pelo que cada casa rende
-// comparado com o que ela costuma valer, e escolhe o que rende mais em média.
+// Fora de sala e fora do desafio, a janela dos dados diz o que fazer: segurar
+// quais e rolar de novo, ou marcar onde. A conta fica no dica.js: para cada um
+// dos 252 jeitos de os dados caírem, o melhor em cada jogada; o resto da
+// partida entra por quanto cada casa costuma render (os números abaixo foram
+// ajustados em centenas de milhares de partidas simuladas: ver treino/).
 const ALVO_DA_LINHA = { 9: "a Quadra", 10: "o Full", 11: "a Sequência menor", 12: "a Sequência maior", 13: "o MIN", 14: "o MAX", 15: "o YAM" };
-
-// Os jeitos de cair k dados (ordenados) e a chance de cada um: RESULTADOS[k] = [[faces], chance]
-const RESULTADOS_DOS_DADOS = (() => {
-  const fat = n => (n <= 1 ? 1 : n * fat(n - 1));
-  const todos = [];
-  for (let k = 0; k <= 5; k++) {
-    const lista = [];
-    const montar = (a, de) => {
-      if (a.length === k) {
-        const qtd = [0, 0, 0, 0, 0, 0, 0];
-        a.forEach(f => qtd[f]++);
-        lista.push([a, fat(k) / qtd.reduce((p, q) => p * fat(q), 1) / 6 ** k]);
-        return;
-      }
-      for (let f = de; f <= 6; f++) montar([...a, f], f);
-    };
-    montar([], 1);
-    todos.push(lista);
-  }
-  return todos;
-})();
 
 function dicaDisponivel() {
   try {
@@ -4061,138 +4041,51 @@ function dicaDisponivel() {
   } catch { return false; }
 }
 
-// Quanto cada casa costuma render (linha → [↓, ↑, D, S]). Marcar agora vale a
-// pena quando rende mais que isso: o resto é o que se perde por gastar a casa.
-// Os números saíram de partidas simuladas: começam no que cada casa rende numa
-// vez dedicada só a ela; depois, a cada rodada de partidas jogadas pela dica, a
-// média de cada casa vira a referência (sem ficar abaixo do começo).
-let RENDE_A_CASA = {
-  0: [2, 2, 2, 1.3],
-  1: [5, 4, 5.7, 4.5],
-  2: [9, 9, 9.1, 6.5],
-  3: [12.5, 12, 13.1, 8.8],
-  4: [15.4, 15, 16.8, 11],
-  5: [21, 18, 21, 12.9],
-  9: [32.5, 9.7, 36.7, 16.3],
-  10: [48.8, 17.8, 52.9, 44.3],
-  11: [16.3, 9.8, 47.5, 28.8],
-  12: [24, 19.5, 60, 31.5],
-  13: [18, 18, 22, 20.5],
-  14: [25, 25, 25, 23.6],
-  15: [3.2, 3.2, 45.1, 1.9]
-};
-let PESO_DO_BONUS = 20;
-// MIN e MAX somam pontos, mas o MIN tem de ficar abaixo do MAX da coluna:
-// um MIN alto com o MAX ainda vazio aperta o MAX (e o contrário).
-let MIN_FOLGADO = 21;
-let MAX_FOLGADO = 24;
-// A subida só abre depois da descida: marcar na descida ganha um empurrão.
-let EMPURRAO_DESCIDA = 3;
-
-// O que rende marcar `valor` na casa (para a dica): o valor menos o de costume,
-// e nos números, se garante ou se perde o bônus.
-function utilidadeDaCasa(linha, col, valor) {
-  let u = valor - RENDE_A_CASA[linha][col];
-  if (linha <= 5) {
-    const risco = riscoParaOBonus(linha, col, valor).nivel;
-    if (risco === -1) u += PESO_DO_BONUS;
-    else if (risco === 3) u -= PESO_DO_BONUS;
-  } else if (linha === 13 && valor > 0 && !preenchida(14, col)) u -= Math.max(0, valor - MIN_FOLGADO) * 3;
-  else if (linha === 14 && valor > 0 && !preenchida(13, col)) u -= Math.max(0, MAX_FOLGADO - valor) * 2;
-  if (col === 0) u += EMPURRAO_DESCIDA;
-  return u;
-}
-
-// A melhor casa para esta mão (ordenada): { u, linha, col, valor } (valor 0 = riscar).
-function melhorMarcacao(mao, comSeco, ctx) {
-  let melhor = null;
-  for (const linha of LINHAS_JOGO) {
-    const valor = valorDaJogada(linha, mao);
-    for (let col = 0; col < COLUNAS; col++) {
-      if (preenchida(linha, col)) continue;
-      const opcoes = valor === null || valor === 0 || (col === 3 && !comSeco) ? [0] : [valor, 0];
-      for (const v of opcoes) {
-        const k = `${linha}-${col}:${v}`;
-        let u = ctx.casas.get(k);
-        if (u === undefined) {
-          u = v === 0 || validar(`${linha}-${col}`, String(v)) === null ? utilidadeDaCasa(linha, col, v) : null;
-          ctx.casas.set(k, u);
-        }
-        if (u !== null && (!melhor || u > melhor.u)) melhor = { u, linha, col, valor: v };
-      }
-    }
-  }
-  return melhor;
-}
-
-function segurosDaMao(mao) {
-  const vistos = new Map();
-  for (let m = 0; m < 31; m++) { // (segurar os 5 é o mesmo que marcar agora)
-    const s = mao.filter((_, i) => m & (1 << i));
-    vistos.set(s.join(""), s);
-  }
-  return [...vistos.values()];
-}
-
-const juntarOrdenado = (a, b) => {
-  const r = [];
-  let i = 0, j = 0;
-  while (i < a.length || j < b.length) r.push(j >= b.length || (i < a.length && a[i] <= b[j]) ? a[i++] : b[j++]);
-  return r;
+const PARAMETROS_DA_DICA = {
+  rende: { // quanto cada casa costuma render (linha → [↓, ↑, D, S])
+    0: [1, 3, 2, 1.3],
+    1: [5, 4, 5.7, 5.5],
+    2: [9, 8.9, 9.1, 6.5],
+    3: [12.2, 13.8, 13.1, 8.8],
+    4: [13.1, 17.3, 14.3, 11],
+    5: [15.2, 18, 24.2, 12.6],
+    9: [23.5, 9.7, 36.7, 16.3],
+    10: [41.5, 23.6, 52.9, 32],
+    11: [11.8, 7.1, 47.5, 32.4],
+    12: [17.3, 16.6, 51, 31.5],
+    13: [18, 18, 25.3, 17.4],
+    14: [25, 25, 25, 20.1],
+    15: [4.2, 2.2, 44, 1.9]
+  },
+  pesoBonus: 4,   // marcar que garante (ou perde) o bônus
+  minFolgado: 21, // MIN acima disso, com o MAX vazio, aperta o MAX
+  maxFolgado: 23, // MAX abaixo disso, com o MIN vazio, aperta o MIN
+  empurrao: 4      // a subida só abre depois da descida
 };
 
-// Segurando `seguro` e rolando o resto, quanto rende em média (sobram: rolagens depois desta).
-function rendeSegurando(seguro, sobram, ctx) {
-  const chave = `${seguro.join("")}|${sobram}`;
-  if (ctx.medias.has(chave)) return ctx.medias.get(chave);
-  let soma = 0;
-  for (const [novos, chance] of RESULTADOS_DOS_DADOS[5 - seguro.length]) soma += chance * rendeAMao(juntarOrdenado(seguro, novos), sobram, ctx);
-  ctx.medias.set(chave, soma);
-  return soma;
-}
-
-function rendeAMao(mao, sobram, ctx) {
-  const chave = `${mao.join("")}|${sobram}`;
-  if (ctx.maos.has(chave)) return ctx.maos.get(chave);
-  const agora = melhorMarcacao(mao, false, ctx);
-  let v = agora ? agora.u : -50;
-  if (sobram > 0) for (const s of segurosDaMao(mao)) v = Math.max(v, rendeSegurando(s, sobram - 1, ctx));
-  ctx.maos.set(chave, v);
-  return v;
+// O plano da vez (o melhor para cada jeito de os dados caírem) só muda com a tabela.
+let planoDaDica = null;
+let planoDaDicaPara = "";
+function planoDaVez() {
+  const para = JSON.stringify(state);
+  if (para !== planoDaDicaPara) {
+    const tab = Dica.daTabelaDoApp(state);
+    planoDaDica = Dica.planejar(tab, Dica.notaHeuristica(PARAMETROS_DA_DICA)(tab));
+    planoDaDicaPara = para;
+  }
+  return planoDaDica;
 }
 
 // { tipo: "rolar", seguro, alvo } ou { tipo: "marcar", linha, col, valor } (ou null)
 function calcularDica() {
-  const ctx = { casas: new Map(), maos: new Map(), medias: new Map() };
-  const mao = [...mesa.valores].sort((a, b) => a - b);
-  const agora = melhorMarcacao(mao, mesa.jogada === 1, ctx);
-  const sobram = 3 - mesa.jogada;
-  let melhor = null;
-  if (sobram > 0) {
-    for (const s of segurosDaMao(mao)) {
-      const media = rendeSegurando(s, sobram - 1, ctx);
-      if (!melhor || media > melhor.media) melhor = { seguro: s, media };
-    }
-  }
-  if (melhor && (!agora || melhor.media > agora.u + 0.5)) {
-    // o que a mão mais vira na próxima rolagem (para dizer o que está buscando)
-    const chances = {};
-    for (const [novos, chance] of RESULTADOS_DOS_DADOS[5 - melhor.seguro.length]) {
-      const m = melhorMarcacao(juntarOrdenado(melhor.seguro, novos), false, ctx);
-      // (só o que melhora: com a quadra na mão, a busca é o YAM)
-      const jaTem = m ? valorDaJogada(m.linha, mao) : null;
-      if (m && m.valor > 0 && (jaTem === null || m.valor > jaTem)) chances[m.linha] = (chances[m.linha] || 0) + chance;
-    }
-    const alvo = Object.entries(chances).sort((a, b) => b[1] - a[1])[0];
-    return { tipo: "rolar", seguro: melhor.seguro, alvo: alvo ? Number(alvo[0]) : null };
-  }
-  return agora ? { tipo: "marcar", ...agora } : null;
+  const plano = planoDaVez();
+  return plano ? Dica.decidir(plano, mesa.valores, mesa.jogada, true) : null;
 }
 
 function textoDaDica(d) {
   if (!d) return "";
   if (d.tipo === "rolar") {
-    const alvo = d.alvo === null ? "" : `, buscando ${d.alvo <= 5 ? `mais ${d.alvo + 1}` : ALVO_DA_LINHA[d.alvo]}`;
+    const alvo = d.alvo === null ? "" : `, buscando ${d.alvo <= 5 ? `o ${d.alvo + 1}` : ALVO_DA_LINHA[d.alvo]}`;
     const resto = 5 - d.seguro.length;
     return d.seguro.length
       ? `Segure ${d.seguro.join(" ")} e role ${resto === 1 ? "o outro" : `os outros ${resto}`}${alvo}.`
@@ -4425,8 +4318,7 @@ function marcarPelosDados(riscar = false) {
   // sem combinação para marcar: a casa sugerida (menor risco para o bônus) fica mais forte
   let sugerida = null;
   const combinacoes = riscar ? [] : combinacoesMarcaveis(mesa.valores);
-  const daDica = dicaDisponivel() ? melhorMarcacao([...mesa.valores].sort((a, b) => a - b), mesa.jogada === 1,
-    { casas: new Map(), maos: new Map(), medias: new Map() }) : null;
+  const daDica = dicaDisponivel() && planoDaVez() ? Dica.melhorAgora(planoDaVez(), mesa.valores, mesa.jogada === 1) : null;
   if (daDica && (daDica.valor === 0) === riscar && casas[`${daDica.linha}-${daDica.col}`] !== undefined) {
     sugerida = `${daDica.linha}-${daDica.col}`;
   } else if (combinacoes.length) {

@@ -54,6 +54,7 @@ function carregarApp({ armazenado = {}, extras = {} } = {}) {
   janela.self = janela;
 
   const ctx = vm.createContext(janela);
+  vm.runInContext(lerArquivo("dica.js"), ctx, { filename: "dica.js" }); // o motor da dica (antes do app.js, como no index.html)
   vm.runInContext(lerArquivo("app.js"), ctx, { filename: "app.js" });
 
   // rodar("codigo"): executa dentro do app (enxerga as variáveis dele, como `state`)

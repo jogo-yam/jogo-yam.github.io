@@ -1,9 +1,10 @@
 // Ao publicar mudanças, aumente a versão para limpar o cache antigo.
-const CACHE_NAME = "yam-cache-v152";
+const CACHE_NAME = "yam-cache-v153";
 const FILES_TO_CACHE = [
   "./",
   "./index.html",
   "./style.css",
+  "./dica.js",
   "./app.js",
   "./familia.js",
   "./manifest.json",
