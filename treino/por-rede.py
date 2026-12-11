@@ -1,8 +1,8 @@
 # Põe uma rede treinada dentro do dica.js (é a rede que o app usa).
-# python treino/por-rede.py treino/rede.txt
+# python treino/por-rede.py treino/rede-compacta.txt  (a saída do treino/compactar.js)
 import sys, re
 texto = open(sys.argv[1], encoding="utf-8").read().strip()
-assert re.fullmatch(r"[A-Za-z0-9+/=]+", texto)
+assert re.fullmatch(r"(q16:)?[A-Za-z0-9+/=]+", texto)
 p = "dica.js"; s = open(p, encoding="utf-8", newline="").read()
 nl = "\r\n" if "\r\n" in s else "\n"
 marca = "  const REDE = \""

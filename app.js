@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 154;
+const VERSAO = 155;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4032,7 +4032,8 @@ function desistirDoDesafio() {
 // quais e rolar de novo, ou marcar onde. A conta fica no dica.js: para cada um
 // dos 252 jeitos de os dados caírem, o melhor em cada jogada; o resto da
 // partida entra por uma rede neural que estima quantos pontos a tabela ainda
-// rende (treinada em milhões de partidas simuladas: ver treino/).
+// rende (treinada em milhões de partidas simuladas: ver treino/), e antes de
+// marcar a dica ainda olha a próxima vez inteira nas melhores casas.
 const ALVO_DA_LINHA = { 9: "a Quadra", 10: "o Full", 11: "a Sequência menor", 12: "a Sequência maior", 13: "o MIN", 14: "o MAX", 15: "o YAM" };
 
 function dicaDisponivel() {
@@ -4054,10 +4055,25 @@ function planoDaVez() {
   return planoDaDica;
 }
 
+// Onde marcar estes dados: entre as 6 casas com a melhor nota, a que rende mais
+// contando a próxima vez inteira depois dela (olhar adiante: 1 a 2 pontos a mais por partida).
+const CASAS_OLHADAS = 6;
+let marcacaoDaDicaPara = "", marcacaoDaDica = null;
+function ondeMarcar(plano) {
+  const para = `${planoDaDicaPara}|${mesa.valores.join("")}|${mesa.jogada === 1}`;
+  if (para !== marcacaoDaDicaPara) {
+    marcacaoDaDica = Dica.marcarOlhando(plano, mesa.valores, mesa.jogada === 1, Dica.notaPadrao(), CASAS_OLHADAS);
+    marcacaoDaDicaPara = para;
+  }
+  return marcacaoDaDica;
+}
+
 // { tipo: "rolar", seguro, alvo } ou { tipo: "marcar", linha, col, valor } (ou null)
 function calcularDica() {
   const plano = planoDaVez();
-  return plano ? Dica.decidir(plano, mesa.valores, mesa.jogada, true) : null;
+  if (!plano) return null;
+  const d = Dica.decidir(plano, mesa.valores, mesa.jogada, true);
+  return d.tipo === "marcar" ? { tipo: "marcar", ...ondeMarcar(plano) } : d;
 }
 
 function textoDaDica(d) {
@@ -4296,7 +4312,7 @@ function marcarPelosDados(riscar = false) {
   // sem combinação para marcar: a casa sugerida (menor risco para o bônus) fica mais forte
   let sugerida = null;
   const combinacoes = riscar ? [] : combinacoesMarcaveis(mesa.valores);
-  const daDica = dicaDisponivel() && planoDaVez() ? Dica.melhorAgora(planoDaVez(), mesa.valores, mesa.jogada === 1) : null;
+  const daDica = dicaDisponivel() && planoDaVez() ? ondeMarcar(planoDaVez()) : null;
   if (daDica && (daDica.valor === 0) === riscar && casas[`${daDica.linha}-${daDica.col}`] !== undefined) {
     sugerida = `${daDica.linha}-${daDica.col}`;
   } else if (combinacoes.length) {

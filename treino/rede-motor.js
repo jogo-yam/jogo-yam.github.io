@@ -1,94 +1,69 @@
-// A rede da dica: estima quantos pontos ainda dá para fazer a partir de uma
-// tabela (depois de uma marcação). Vai para dentro do dica.js quando pronta.
+// Ajudantes do treino da rede. A rede em si (as características, a conta e a
+// nota de cada marcação) fica no dica.js, o mesmo código que o app usa.
 "use strict";
-const N = 13, COLS = 4, MIN_I = 10, MAX_I = 11, META = 60;
-const REF_CIMA = [2, 4, 9, 12, 15, 18];
-const NF = 80;   // características da tabela
-const NH = 64;   // neurônios escondidos
+const Dica = require("../dica.js");
+const NF = Dica.NF;
 
-// As características da tabela (todas perto de 0 a 1).
-function caracteristicas(tab, x) {
-  let k = 0, abertas = 0;
-  for (let c = 0; c < COLS; c++) for (let i = 0; i < N; i++) { const a = tab[c * N + i] < 0 ? 1 : 0; x[k++] = a; abertas += a; }
-  for (let c = 0; c < COLS; c++) {
-    let total1 = 0, possivel = 0, ref = 0;
-    for (let l = 0; l < 6; l++) {
-      const v = tab[c * N + l];
-      if (v >= 0) total1 += v; else { possivel += 5 * (l + 1); ref += REF_CIMA[l]; }
-    }
-    x[k++] = Math.min(total1, 90) / 60;
-    x[k++] = total1 >= META ? 1 : 0;
-    x[k++] = total1 < META && total1 + possivel >= META ? 1 : 0;
-    x[k++] = total1 >= META ? 0 : Math.max(-2, Math.min(2, (total1 + ref - META) / 30));
-    const mn = tab[c * N + MIN_I], mx = tab[c * N + MAX_I];
-    x[k++] = mn > 0 ? mn / 30 : 0;
-    x[k++] = mx > 0 ? mx / 30 : 0;
-  }
-  let desc = -1;
-  for (let i = 0; i < N; i++) if (tab[i] < 0) { desc = i; break; }
-  let sub = 0;
-  for (let i = 0; i < N; i++) if (tab[N + i] < 0) sub++;
-  x[k++] = desc < 0 ? 1 : desc / N;
-  x[k++] = desc < 0 ? 1 : 0;
-  x[k++] = sub / N;
-  x[k++] = abertas / 52;
-  return x;
-}
-
-// rede: { w1: Float32Array(NH*NF), b1: Float32Array(NH), w2: Float32Array(NH), b2: number }
-function avaliar(rede, x, h = null) {
-  let saida = rede.b2;
-  for (let j = 0; j < NH; j++) {
-    let s = rede.b1[j];
-    const o = j * NF;
-    for (let f = 0; f < NF; f++) s += rede.w1[o + f] * x[f];
-    if (h) h[j] = s;
-    if (s > 0) saida += rede.w2[j] * s;
-  }
-  return saida * 100; // em pontos
-}
-
-function novaRede(semente = 1) {
+function aleatorios(semente) {
   let s = semente;
-  const aleatorio = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff - 0.5; };
-  const w1 = new Float32Array(NH * NF), b1 = new Float32Array(NH), w2 = new Float32Array(NH);
-  for (let i = 0; i < w1.length; i++) w1[i] = aleatorio() * 2 * Math.sqrt(6 / (NF + NH));
-  for (let j = 0; j < NH; j++) { w2[j] = aleatorio() * 0.2; b1[j] = 0.05; }
-  return { w1, b1, w2, b2: 0 };
+  return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff - 0.5; };
 }
 
-// A nota de cada marcação pela rede: os pontos de agora (com o bônus, se fechar)
-// mais o que a rede estima para depois.
-function notaDaRede(rede) {
-  const x = new Float32Array(NF);
-  return tab => {
-    const t = Int16Array.from(tab);
-    return (c, i, v) => {
-      let pontos = v;
-      if (i <= 5) {
-        let total1 = 0;
-        for (let l = 0; l < 6; l++) total1 += Math.max(0, t[c * N + l]);
-        if (total1 < META && total1 + v >= META) pontos += 30;
-      }
-      const antes = t[c * N + i];
-      t[c * N + i] = v;
-      const futuro = avaliar(rede, caracteristicas(t, x));
-      t[c * N + i] = antes;
-      return pontos + futuro;
-    };
-  };
+function novaRede(nh = 128, semente = 1) {
+  const aleatorio = aleatorios(semente);
+  const w1t = new Float32Array(NF * nh), b1 = new Float32Array(nh).fill(0.05), w2 = new Float32Array(nh);
+  for (let i = 0; i < w1t.length; i++) w1t[i] = aleatorio() * 2 * Math.sqrt(6 / (NF + nh));
+  for (let j = 0; j < nh; j++) w2[j] = aleatorio() * 0.2;
+  return { nf: NF, nh, w1t, b1, w2, b2: 0 };
 }
 
-// Para guardar a rede no dica.js (Float32 em base64).
+// A rede publicada na v154 (80 características, 64 neurônios, pesos por neurônio)
+// como ponto de partida de uma rede maior: os neurônios novos começam com peso
+// de saída zero, então a rede nova começa decidindo igual à antiga.
+function deRedeAntiga(texto, nh = 128, semente = 3) {
+  const b = Buffer.from(texto, "base64");
+  const velho = new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4);
+  const NFV = 80, NHV = 64;
+  if (velho.length !== NHV * NFV + 2 * NHV + 1) throw new Error("não é a rede antiga");
+  const rede = novaRede(nh, semente);
+  for (let j = 0; j < NHV; j++) {
+    for (let f = 0; f < NF; f++) rede.w1t[f * nh + j] = f < NFV ? velho[j * NFV + f] : 0;
+    rede.b1[j] = velho[NHV * NFV + j];
+    rede.w2[j] = velho[NHV * NFV + NHV + j];
+  }
+  for (let j = NHV; j < nh; j++) rede.w2[j] = 0;
+  rede.b2 = velho[velho.length - 1];
+  return rede;
+}
+
+// A conta da rede guardando os neurônios escondidos (para aprender).
+function avaliar(rede, x, h) {
+  const { nf, nh, w1t, b1, w2 } = rede;
+  h.set(b1);
+  for (let f = 0; f < nf; f++) { const xf = x[f]; if (xf === 0) continue; const o = f * nh; for (let j = 0; j < nh; j++) h[j] += w1t[o + j] * xf; }
+  let s = rede.b2;
+  for (let j = 0; j < nh; j++) if (h[j] > 0) s += w2[j] * h[j];
+  return s * 100;
+}
+
 function paraTexto(rede) {
-  const tudo = new Float32Array(NH * NF + NH + NH + 1);
-  tudo.set(rede.w1, 0); tudo.set(rede.b1, NH * NF); tudo.set(rede.w2, NH * NF + NH); tudo[tudo.length - 1] = rede.b2;
+  const { nf, nh } = rede;
+  const tudo = new Float32Array(2 + nf * nh + 2 * nh + 1);
+  tudo[0] = nf; tudo[1] = nh;
+  tudo.set(rede.w1t, 2); tudo.set(rede.b1, 2 + nf * nh); tudo.set(rede.w2, 2 + nf * nh + nh); tudo[tudo.length - 1] = rede.b2;
   return Buffer.from(tudo.buffer).toString("base64");
 }
-function deTexto(texto) {
-  const b = Buffer.from(texto, "base64");
-  const tudo = new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4);
-  return { w1: tudo.slice(0, NH * NF), b1: tudo.slice(NH * NF, NH * NF + NH), w2: tudo.slice(NH * NF + NH, NH * NF + 2 * NH), b2: tudo[tudo.length - 1] };
+
+// A mesma rede com os pesos em 16 bits (é o que vai para o dica.js).
+function paraTextoCompacto(rede) {
+  const { nf, nh } = rede;
+  const partes = [rede.w1t, rede.b1, rede.w2];
+  const escalas = partes.map(p => Math.max(1e-12, ...Array.from(p, Math.abs)) / 32767);
+  const cab = new Float32Array([nf, nh, rede.b2, ...escalas]);
+  const pesos = new Int16Array(nf * nh + 2 * nh);
+  let k = 0;
+  partes.forEach((p, q) => { for (const w of p) pesos[k++] = Math.round(w / escalas[q]); });
+  return "q16:" + Buffer.concat([Buffer.from(cab.buffer), Buffer.from(pesos.buffer)]).toString("base64");
 }
 
-module.exports = { NF, NH, caracteristicas, avaliar, novaRede, notaDaRede, paraTexto, deTexto };
+module.exports = { NF, novaRede, deRedeAntiga, avaliar, paraTexto, paraTextoCompacto, deTexto: Dica.redeDeTexto, caracteristicas: Dica.caracteristicas, notaDaRede: Dica.notaDaRede };

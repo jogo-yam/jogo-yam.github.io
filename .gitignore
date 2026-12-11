@@ -5,4 +5,4 @@ node_modules/
 # treino da dica: registros e redes intermediárias
 treino/*.log
 treino/rede*.txt
-treino/rede-melhor.json
+treino/rede*.json

@@ -1,13 +1,16 @@
 // Treina a rede da dica jogando partidas: cada tabela (depois de cada marcação)
-// aprende quantos pontos de fato vieram depois dela. Começa pelas partidas da
-// heurística e depois joga com a própria rede (e vai melhorando).
+// aprende quantos pontos vieram depois dela, misturando o que de fato veio com o
+// que a própria rede estimava nas tabelas seguintes (TD-lambda: menos ruído).
+// Sem rede inicial, começa imitando as partidas da heurística.
 // node treino/treinar-rede.js <heuristica.json> <saida> <minutos> [rede inicial]
+// Ambiente: NUCLEOS, NEURONIOS (128), JOGOS_VOLTA (8000), TAXA (0.0003), LAMBDA (0.8), VOLTA_INICIAL
 const { Worker, isMainThread, parentPort, workerData } = require("worker_threads");
 const fs = require("fs");
 const os = require("os");
 const Dica = require("../dica.js");
 const R = require("./rede-motor.js");
-const { NF, NH } = R;
+const { NF } = R;
+const LAMBDA = Number(process.env.LAMBDA ?? 0.8);
 
 function sorteador(semente) {
   let s = semente >>> 0 || 1;
@@ -16,7 +19,9 @@ function sorteador(semente) {
 
 // ---------- o que cada processo faz: joga e devolve as amostras ----------
 function jogar({ jogos, heuristica, rede, semente }) {
-  const fazNota = rede ? R.notaDaRede(R.deTexto(rede)) : Dica.notaHeuristica(heuristica);
+  const aRede = rede ? R.deTexto(rede) : null;
+  const fazNota = aRede ? R.notaDaRede(aRede) : Dica.notaHeuristica(heuristica);
+  const h = new Float32Array(aRede ? aRede.nh : 1);
   const sortear = sorteador(semente);
   const X = new Float32Array(jogos * 52 * NF), Y = new Float32Array(jogos * 52);
   const x = new Float32Array(NF);
@@ -37,9 +42,16 @@ function jogar({ jogos, heuristica, rede, semente }) {
       tab[c * 13 + i] = antes;
       n++;
     });
-    // o que veio depois de cada marcação
-    let depois = 0;
-    for (let t = recompensas.length - 1; t >= 0; t--) { Y[inicio + t] = depois; depois += recompensas[t]; }
+    // o alvo de cada tabela: o que veio depois dela (sem rede: tudo o que de fato
+    // veio; com rede: o que veio na marcação seguinte mais, em parte, o que a rede
+    // estimava para a tabela seguinte)
+    const T = recompensas.length;
+    let alvo = 0;
+    for (let t = T - 1; t >= 0; t--) {
+      Y[inicio + t] = alvo;
+      const v = !aRede || t === T - 1 ? 0 : R.avaliar(aRede, X.subarray((inicio + t) * NF, (inicio + t + 1) * NF), h);
+      alvo = aRede ? recompensas[t] + (1 - LAMBDA) * v + LAMBDA * alvo : recompensas[t] + alvo;
+    }
     soma += r.total;
   }
   return { X, Y, n, soma, jogos };
@@ -63,12 +75,13 @@ if (!isMainThread) {
   }
 
   // ---------- aprender (Adam, erro quadrático, em centenas de pontos) ----------
-  const rede = inicial ? R.deTexto(fs.readFileSync(inicial, "utf8").trim()) : R.novaRede(7);
-  const params = [rede.w1, rede.b1, rede.w2];
+  const rede = inicial ? R.deTexto(fs.readFileSync(inicial, "utf8").trim()) : R.novaRede(Number(process.env.NEURONIOS || 128), 7);
+  const NH = rede.nh;
+  const params = [rede.w1t, rede.b1, rede.w2];
   const m = params.map(p => new Float32Array(p.length)), v = params.map(p => new Float32Array(p.length));
   let mb2 = 0, vb2 = 0, passo = 0;
   const g = params.map(p => new Float32Array(p.length));
-  const h = new Float32Array(NH);
+  const h = new Float32Array(NH), dh = new Float32Array(NH);
 
   function aprender(lotes, taxa, epocas, tamanho = 512) {
     const X = [], Y = [];
@@ -88,12 +101,16 @@ if (!isMainThread) {
           erro += (y - Y[k]) ** 2; contas++;
           gb2 += d;
           for (let j = 0; j < NH; j++) {
-            if (h[j] <= 0) continue;
+            if (h[j] <= 0) { dh[j] = 0; continue; }
             g[2][j] += d * h[j];
-            const dj = d * rede.w2[j];
-            g[1][j] += dj;
-            const o = j * NF;
-            for (let f = 0; f < NF; f++) if (x[f] !== 0) g[0][o + f] += dj * x[f];
+            dh[j] = d * rede.w2[j];
+            g[1][j] += dh[j];
+          }
+          for (let f = 0; f < NF; f++) {
+            const xf = x[f];
+            if (xf === 0) continue;
+            const o = f * NH, g0 = g[0];
+            for (let j = 0; j < NH; j++) g0[o + j] += dh[j] * xf;
           }
         }
         passo++;
@@ -133,11 +150,13 @@ if (!isMainThread) {
       const lotes = await partidas(Number(process.env.JOGOS_VOLTA || 8000), rede);
       const jogou = R.paraTexto(rede); // a rede que jogou estas partidas
       const media = lotes.reduce((s, l) => s + l.soma, 0) / lotes.reduce((s, l) => s + l.jogos, 0);
-      const taxa = volta < 20 ? 0.001 : volta < 60 ? 0.0005 : 0.00025;
+      const base = Number(process.env.TAXA || 0.0003);
+      const taxa = volta < 30 ? base : volta < 60 ? base / 2 : base / 4;
       const erro = aprender([...lotes, ...anteriores], taxa, 1);
       anteriores = lotes;
       log(`volta ${volta}: média ${media.toFixed(1)}, erro ${erro.toFixed(1)}`);
       fs.writeFileSync(`${saida}-ultima.txt`, R.paraTexto(rede));
+      if (volta % 10 === 0) fs.writeFileSync(`${saida}-volta${volta}.txt`, R.paraTexto(rede));
       if (media > melhor) { melhor = media; fs.writeFileSync(`${saida}.txt`, jogou); fs.writeFileSync(arqMelhor, JSON.stringify({ media, volta })); }
     }
   })();
