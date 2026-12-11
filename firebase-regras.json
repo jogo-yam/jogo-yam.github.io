@@ -24,7 +24,7 @@
     "identidades": {
       ".read": "auth != null",
       "$id": {
-        ".write": "auth != null && newData.exists() && newData.child('chave').isString() && root.child('usuarios').child(newData.child('chave').val()).child('dono').val() === auth.uid && root.child('usuarios').child(newData.child('chave').val()).child('id').val() === $id",
+        ".write": "auth != null && ((newData.exists() && newData.child('chave').isString() && root.child('usuarios').child(newData.child('chave').val()).child('dono').val() === auth.uid && root.child('usuarios').child(newData.child('chave').val()).child('id').val() === $id) || (!newData.exists() && data.child('chave').isString() && root.child('usuarios').child(data.child('chave').val()).child('dono').val() === auth.uid))",
         ".validate": "newData.hasChildren(['nome', 'chave']) && newData.child('chave').val().length <= 40 && newData.child('nome').val() === root.child('usuarios').child(newData.child('chave').val()).child('nome').val()",
         "antigos": {
           "$chave": { ".validate": "newData.val() === true" }
@@ -41,7 +41,7 @@
     "fotos": {
       ".read": "auth != null",
       "$id": {
-        ".write": "auth != null && newData.exists() && newData.child('chave').isString() && root.child('usuarios').child(newData.child('chave').val()).child('dono').val() === auth.uid && root.child('usuarios').child(newData.child('chave').val()).child('id').val() === $id",
+        ".write": "auth != null && ((newData.exists() && newData.child('chave').isString() && root.child('usuarios').child(newData.child('chave').val()).child('dono').val() === auth.uid && root.child('usuarios').child(newData.child('chave').val()).child('id').val() === $id) || (!newData.exists() && data.child('chave').isString() && root.child('usuarios').child(data.child('chave').val()).child('dono').val() === auth.uid))",
         ".validate": "newData.hasChildren(['chave', 'img', 'em']) && newData.child('img').isString() && newData.child('img').val().length <= 20000 && (newData.child('img').val() === '' || newData.child('img').val().beginsWith('data:image/jpeg;base64,')) && newData.child('em').isNumber()"
       }
     },
@@ -55,7 +55,7 @@
       ".read": "auth != null",
       "$id": {
         "$codigo": {
-          ".write": "auth != null && $codigo.matches(/^[0-9]{5}$/) && (newData.exists() ? (root.child('partidas').child($codigo).child('jogadores').child(auth.uid).child('nome').isString() && root.child('partidas').child($codigo).child('revelada').val() !== true && root.child('partidas').child($codigo).child('encerrada').val() !== true && root.child('identidades').child($id).child('nome').isString() && newData.child('deId').isString() && root.child('amigos').child($id).child(newData.child('deId').val()).val() === true && root.child('identidades').child(newData.child('deId').val()).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child(newData.child('deId').val()).child('chave').val()).child('dono').val() === auth.uid) : (data.child('deUid').val() === auth.uid || data.child('em').val() < now - 21600000 || !root.child('partidas').child($codigo).child('criador').exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)))",
+          ".write": "auth != null && $codigo.matches(/^[0-9]{5}$/) && (newData.exists() ? (root.child('partidas').child($codigo).child('jogadores').child(auth.uid).child('nome').isString() && root.child('partidas').child($codigo).child('revelada').val() !== true && root.child('partidas').child($codigo).child('encerrada').val() !== true && root.child('identidades').child($id).child('nome').isString() && newData.child('deId').isString() && root.child('amigos').child($id).child(newData.child('deId').val()).val() === true && root.child('bloqueados').child($id).child(newData.child('deId').val()).val() !== true && root.child('identidades').child(newData.child('deId').val()).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child(newData.child('deId').val()).child('chave').val()).child('dono').val() === auth.uid) : (data.child('deUid').val() === auth.uid || data.child('em').val() < now - 21600000 || !root.child('partidas').child($codigo).child('criador').exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)))",
           ".validate": "newData.hasChildren(['de', 'deUid', 'em']) && newData.child('de').val() === root.child('partidas').child($codigo).child('jogadores').child(auth.uid).child('nome').val()",
           "de": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
           "deUid": { ".validate": "newData.val() === auth.uid" },
@@ -78,9 +78,32 @@
       "$id": {
         ".read": "auth != null",
         "$de": {
-          ".write": "auth != null && (newData.exists() ? (root.child('identidades').child($de).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($de).child('chave').val()).child('dono').val() === auth.uid && $de !== $id && root.child('identidades').child($id).child('nome').isString() && root.child('amigos').child($id).child($de).val() !== true) : ((root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid) || (root.child('identidades').child($de).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($de).child('chave').val()).child('dono').val() === auth.uid)))",
+          ".write": "auth != null && (newData.exists() ? (root.child('identidades').child($de).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($de).child('chave').val()).child('dono').val() === auth.uid && $de !== $id && root.child('identidades').child($id).child('nome').isString() && root.child('amigos').child($id).child($de).val() !== true && root.child('bloqueados').child($id).child($de).val() !== true) : ((root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid) || (root.child('identidades').child($de).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($de).child('chave').val()).child('dono').val() === auth.uid)))",
           ".validate": "newData.hasChildren(['nome', 'em']) && newData.child('nome').val() === root.child('identidades').child($de).child('nome').val()",
           "nome": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+          "em": { ".validate": "newData.val() === now" },
+          "$outro": { ".validate": false }
+        }
+      }
+    },
+    "bloqueados": {
+      "$id": {
+        ".read": "auth != null && (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)",
+        "$outro": {
+          ".write": "auth != null && (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)",
+          ".validate": "newData.val() === true && $outro !== $id"
+        }
+      }
+    },
+    "denuncias": {
+      "$id": {
+        "$de": {
+          ".write": "auth != null && newData.exists() && $de !== $id && (root.child('identidades').child($de).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($de).child('chave').val()).child('dono').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['motivo', 'nome', 'em'])",
+          "motivo": { ".validate": "newData.val() === 'nome-foto' || newData.val() === 'mensagens' || newData.val() === 'outro'" },
+          "nome": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "sala": { ".validate": "newData.isString() && newData.val().matches(/^[0-9]{5}$/)" },
+          "mensagens": { ".validate": "newData.isString() && newData.val().length <= 1500" },
           "em": { ".validate": "newData.val() === now" },
           "$outro": { ".validate": false }
         }
@@ -90,7 +113,7 @@
       "$id": {
         ".read": "auth != null",
         "$uid": {
-          ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid))",
+          ".write": "auth != null && ((auth.uid === $uid && (!newData.exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid))) || (!newData.exists() && ((root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid) || (data.child('em').isNumber() && data.child('em').val() < now - 2592000000))))",
           ".validate": "newData.hasChildren(['on', 'em'])",
           "on": { ".validate": "newData.isBoolean()" },
           "em": { ".validate": "newData.isNumber()" },
@@ -102,7 +125,7 @@
       "$id": {
         ".read": "auth != null",
         "$uid": {
-          ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid))",
+          ".write": "auth != null && ((auth.uid === $uid && (!newData.exists() || (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid))) || (!newData.exists() && (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)))",
           ".validate": "newData.hasChildren(['endpoint', 'p256dh', 'auth', 'em'])",
           "endpoint": { ".validate": "newData.isString() && newData.val().beginsWith('https://') && newData.val().length <= 800" },
           "p256dh": { ".validate": "newData.isString() && newData.val().length <= 200" },

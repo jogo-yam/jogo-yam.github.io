@@ -822,8 +822,12 @@ function historicoMudou() {
 // Quem tem só o nome (nunca jogou em sala) ganha um nome de usuário, com
 // código, para o histórico ir para a nuvem. Se o nome já é de outra pessoa,
 // avisa uma vez e segue só neste aparelho.
-async function registrarNomeSePrecisar() {
+async function registrarNomeSePrecisar(pedido = false) {
   if (lerUsuario() || !nomeJogador || navigator.onLine === false) return;
+  try {
+    if (!pedido && localStorage.getItem(CHAVE_SEM_CONTA)) return; // excluiu a conta: só se escolher um nome de novo
+    if (pedido) localStorage.removeItem(CHAVE_SEM_CONTA);
+  } catch {}
   try {
     await usuario();
     // só registra nome que ainda não existe: um nome que já existe é de outra
@@ -1178,16 +1182,26 @@ async function encerrarPartida() {
 
 const CHAVE_PEDIDOS_FEITOS = "yam-pedidos-feitos";   // { <identidade>: { nome, em } }: os que eu pedi
 const CHAVE_PEDIDOS_VISTOS = "yam-pedidos-vistos";   // { "<identidade>:<em>": quando respondeu }
+function lerJsonCedo(chave) { try { return JSON.parse(localStorage.getItem(chave)) || {}; } catch { return {}; } }
 let amizadesDe = null;       // a identidade cujos amigos este aparelho ouve
 let pararAmigos = null;
 let pararPedidos = null;
 let amizadesFalharamEm = 0;
 let amigosAgora = null;      // { <identidade>: true } (null: ainda não leu, ou o banco não deixa)
 let pedidosAgora = {};       // { <identidade de quem pediu>: { nome, em } }
+const CHAVE_BLOQUEADOS = "yam-bloqueados"; // cópia daqui de bloqueados/<eu> (vale sem internet)
+let bloqueadosAgora = lerJsonCedo(CHAVE_BLOQUEADOS);  // { <identidade>: true }: quem eu bloqueei
+let pararBloqueados = null;
 let pedidoNaTela = false;
 const nomesDosAmigos = {};   // identidade -> nome (lido do banco)
 
 const minhaIdentidade = () => { const u = lerUsuario(); return u && u.id ? u.id : null; };
+// Eu bloqueei essa pessoa? (pedidos, convites, sugestões e mensagens dela somem daqui)
+const ehBloqueado = id => !!id && !!(bloqueadosAgora[id] || bloqueadosAgora[identidadeReal(id)]);
+function guardarBloqueados(lista) {
+  bloqueadosAgora = Object.fromEntries(Object.keys(lista || {}).filter(k => lista[k] === true).map(k => [k, true]));
+  gravarJson(CHAVE_BLOQUEADOS, bloqueadosAgora);
+}
 const lerJson = (chave, padrao) => { try { return JSON.parse(localStorage.getItem(chave)) || padrao; } catch { return padrao; } };
 const gravarJson = (chave, valor) => { try { localStorage.setItem(chave, JSON.stringify(valor)); } catch {} };
 
@@ -1233,12 +1247,18 @@ function escutarAmizades() {
     amizadesMudaram();
     mostrarPedidoDeAmizade();
   }, falhou);
+  // (só o dono do nome lê: em outro aparelho fica a cópia daqui)
+  pararBloqueados = onValue(ref(db, `bloqueados/${id}`), snap => {
+    guardarBloqueados(snap.val() || {});
+    amizadesMudaram();
+  }, () => { pararBloqueados = null; });
 }
 
 function pararDeOuvirAmizades() {
   if (pararAmigos) pararAmigos();
   if (pararPedidos) pararPedidos();
-  pararAmigos = pararPedidos = null;
+  if (pararBloqueados) pararBloqueados();
+  pararAmigos = pararPedidos = pararBloqueados = null;
   amigosAgora = null;
   pedidosAgora = {};
   escutarPresencaDosAmigos();
@@ -1337,7 +1357,7 @@ function presencaDoAmigo(id) {
 function pedidosRecebidos() {
   const eu = minhaIdentidade();
   return Object.entries(pedidosAgora || {})
-    .filter(([id, p]) => id !== eu && p && typeof p.nome === "string" && p.nome && !ehAmigo(id))
+    .filter(([id, p]) => id !== eu && p && typeof p.nome === "string" && p.nome && !ehAmigo(id) && !ehBloqueado(id))
     .sort(([, a], [, b]) => (b.em || 0) - (a.em || 0));
 }
 
@@ -1391,7 +1411,22 @@ async function pedirAmizade(id, nome) {
   }
   await comLimite(set(ref(db, `pedidosAmizade/${id}/${u.id}`), { nome: u.nome, em: serverTimestamp() }));
   anotarPedidoFeito(id, nome || "");
+  avisarPedido(id, u.id);
   return "pedido";
+}
+
+// Pede ao servidor de avisos a notificação do pedido (ele confere no banco).
+async function avisarPedido(para, de) {
+  if (!AVISOS_URL || !auth.currentUser) return;
+  try {
+    const token = await auth.currentUser.getIdToken();
+    await fetch(`${AVISOS_URL}/amizade`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ token, para, de }),
+      keepalive: true
+    });
+  } catch { /* sem notificação: o pedido aparece quando a pessoa abrir o app */ }
 }
 
 // Pelo nome de usuário que a pessoa digitou (do jeito que o amigo usa no app).
@@ -1442,6 +1477,154 @@ async function desfazerAmizade(id) {
   const u = await prepararAmizade();
   await comLimite(update(ref(db), { [`amigos/${u.id}/${id}`]: null, [`amigos/${id}/${u.id}`]: null }));
   if (amigosAgora) { const resto = { ...amigosAgora }; delete resto[id]; amigosAgora = resto; }
+}
+
+// ---------- bloquear e denunciar ----------
+// bloqueados/<eu>/<outro> = true: a pessoa sai dos meus amigos, os pedidos e
+// convites dela não passam (as regras conferem) e as mensagens dela somem do meu
+// chat. Só eu leio a minha lista. denuncias/<denunciado>/<eu> = { motivo, nome,
+// em, sala?, mensagens? }: ninguém lê pelo app; quem cuida do YAM olha no console.
+
+async function bloquear(id, nome = "") {
+  const u = await prepararAmizade();
+  if (!id || identidadeReal(id) === identidadeReal(u.id)) throw new Error("Esse é você.");
+  await comLimite(update(ref(db), {
+    [`bloqueados/${u.id}/${id}`]: true,
+    [`amigos/${u.id}/${id}`]: null,
+    [`amigos/${id}/${u.id}`]: null,
+    [`pedidosAmizade/${u.id}/${id}`]: null,
+    [`pedidosAmizade/${id}/${u.id}`]: null
+  }));
+  guardarBloqueados({ ...bloqueadosAgora, [id]: true });
+  if (nome) nomesDosAmigos[id] = nome;
+  anotarPedidoFeito(id, null);
+  if (amigosAgora) { const resto = { ...amigosAgora }; delete resto[id]; amigosAgora = resto; }
+  for (const [codigo, c] of Object.entries(convitesRecebidos || {})) {
+    if (c && c.deId === id) esquecerConvite(codigo, c);
+  }
+}
+
+async function desbloquear(id) {
+  const u = await prepararAmizade();
+  await comLimite(remove(ref(db, `bloqueados/${u.id}/${id}`)));
+  const resto = { ...bloqueadosAgora };
+  delete resto[id];
+  delete resto[identidadeReal(id)];
+  guardarBloqueados(resto);
+}
+
+// motivo: "nome-foto", "mensagens" ou "outro"; contexto: { sala, uid } (do chat)
+async function denunciar(id, nome, motivo, contexto = {}) {
+  const u = await prepararAmizade();
+  if (!id || identidadeReal(id) === identidadeReal(u.id)) throw new Error("Esse é você.");
+  const extra = {};
+  if (contexto.sala && /^\d{5}$/.test(contexto.sala)) extra.sala = contexto.sala;
+  if (contexto.uid && motivo === "mensagens") {
+    const delas = mensagensDaSalaDe(contexto.uid).slice(-10).join("\n").slice(-1500);
+    if (delas) extra.mensagens = delas;
+  }
+  await comLimite(set(ref(db, `denuncias/${id}/${u.id}`), {
+    motivo, nome: String(nome || "").slice(0, 20), em: serverTimestamp(), ...extra
+  }));
+}
+
+// As últimas mensagens de alguém na sala (para a denúncia), mesmo bloqueado.
+function mensagensDaSalaDe(uid) {
+  const j = partida && partida.jogadores && partida.jogadores[uid];
+  return Object.values((j && j.mensagens) || {})
+    .filter(m => m && typeof m.t === "string")
+    .sort((a, b) => (a.em || 0) - (b.em || 0))
+    .map(m => m.t.slice(0, 200));
+}
+
+// O "⋯" de cada pessoa (Amigos, chat): Bloquear (ou Desbloquear) e Denunciar.
+async function opcoesDaPessoa(id, nome, contexto = {}) {
+  nome = nome || "Alguém";
+  const bloqueado = ehBloqueado(id);
+  const resposta = await perguntar({
+    titulo: nome,
+    texto: bloqueado ? "Você bloqueou esta pessoa. Desbloqueando, ela volta a poder te pedir amizade."
+      : "Bloquear: a pessoa sai dos seus amigos, não consegue mais te pedir amizade nem te convidar, e as mensagens dela somem do seu chat.\n" +
+        "Denunciar: manda para quem cuida do YAM olhar (nome, foto ou mensagens ofensivas).",
+    sim: bloqueado ? "Desbloquear" : "Bloquear", outro: "Denunciar", nao: "Fechar", outroComoBotao: true
+  });
+  try {
+    if (resposta === true && bloqueado) {
+      await desbloquear(id);
+      ultimoAviso = Date.now();
+      mostrarLegenda([`${nome} foi desbloqueado`, "Ele pode te pedir amizade de novo."]);
+    } else if (resposta === true) {
+      if (!await confirmar(`Bloquear ${nome}?`, "Vocês deixam de ser amigos. Dá para desbloquear depois, em Amigos.", "Bloquear", true)) return;
+      await bloquear(id, nome);
+      ultimoAviso = Date.now();
+      mostrarLegenda([`${nome} foi bloqueado`, "Os pedidos, convites e mensagens dele não chegam mais para você."]);
+    } else if (resposta === "outro") {
+      const motivo = await perguntar({
+        titulo: `Denunciar ${nome}`, texto: "O que está errado?",
+        sim: "Nome ou foto", outro: "Mensagens", nao: "Cancelar", outroComoBotao: true
+      });
+      if (motivo !== true && motivo !== "outro") return;
+      await denunciar(id, nome, motivo === true ? "nome-foto" : "mensagens", contexto);
+      if (!ehBloqueado(id) && await confirmar("Denúncia enviada", `Obrigado por avisar. Quer bloquear ${nome} também?`, "Bloquear", true)) {
+        await bloquear(id, nome);
+        ultimoAviso = Date.now();
+        mostrarLegenda(["Denúncia enviada", `${nome} foi bloqueado.`]);
+      } else {
+        ultimoAviso = Date.now();
+        mostrarLegenda(["Denúncia enviada", "Obrigado por avisar."]);
+      }
+    }
+  } catch (e) {
+    avisar(mensagemDeErro(e), "Não deu");
+  } finally {
+    amizadesMudaram();
+    if (chatAberto) desenharChat();
+  }
+}
+
+// ---------- excluir a conta ----------
+// Apaga da nuvem tudo do nome de usuário: o nome, a identidade, a foto, o
+// histórico, o ranking, os amigos (dos dois lados), os pedidos, os convites, os
+// avisos e a presença. As partidas guardadas neste aparelho ficam. Tudo numa
+// gravação só: ou sai tudo, ou nada.
+const CHAVE_SEM_CONTA = "yam-conta-excluida"; // não registra o nome de novo sozinho
+
+async function excluirConta() {
+  const local = lerUsuario();
+  if (!local) throw new Error("Você não tem nome de usuário.");
+  await usuario();
+  await precisaDeConexao();
+  await garantirUsuario(local.nome); // este aparelho é o dono do nome
+  const u = lerUsuario();
+  const filhos = async caminho => {
+    try { return Object.keys((await comLimite(lerDoBanco(caminho), 8000)).val() || {}); } catch { return []; }
+  };
+  const apagar = { [`usuarios/${u.chave}`]: null, [`ranking/${u.chave}`]: null };
+  const cofres = [await cofreAntigoDe(u.chave, u.codigo), ...(u.id ? [await cofreDe(u.id, u.codigo)] : [])];
+  for (const cofre of cofres) for (const k of await filhos(`historicos/${cofre}`)) apagar[`historicos/${cofre}/${k}`] = null;
+  if (u.id) {
+    const id = u.id;
+    apagar[`identidades/${id}`] = null;
+    apagar[`fotos/${id}`] = null;
+    for (const k of await filhos(`amigos/${id}`)) { apagar[`amigos/${id}/${k}`] = null; apagar[`amigos/${k}/${id}`] = null; }
+    for (const k of await filhos(`pedidosAmizade/${id}`)) apagar[`pedidosAmizade/${id}/${k}`] = null;
+    for (const [k] of pedidosFeitos()) apagar[`pedidosAmizade/${k}/${id}`] = null;
+    for (const nome of ["convites", "avisos", "presenca", "bloqueados"]) {
+      for (const k of await filhos(`${nome}/${id}`)) apagar[`${nome}/${id}/${k}`] = null;
+    }
+  }
+  pararPresenca();
+  await comLimite(update(ref(db), apagar));
+  pararDeOuvirAmizades();
+  try {
+    localStorage.setItem(CHAVE_SEM_CONTA, u.chave);
+    for (const chave of [CHAVE_PEDIDOS_FEITOS, CHAVE_PEDIDOS_VISTOS, CHAVE_BLOQUEADOS]) localStorage.removeItem(chave);
+  } catch {}
+  bloqueadosAgora = {};
+  guardarUsuario(null);
+  escutarConvites();
+  escutarAmizades();
+  return true;
 }
 
 // O nome de agora de cada identidade (identidades/<id>/nome), com o que já se sabe antes.
@@ -1535,7 +1718,7 @@ async function abrirAmigos() {
       try { return (await comLimite(lerDoBanco(`pedidosAmizade/${id}/${eu.id}`), 8000)).exists(); } catch { return true; }
     }));
     feitos.forEach(([id], i) => { if (!ainda[i]) anotarPedidoFeito(id, null); });
-    await nomesDe([...Object.keys(amigos), ...Object.keys(pedidosAgora)]);
+    await nomesDe([...Object.keys(amigos), ...Object.keys(pedidosAgora), ...Object.keys(bloqueadosAgora)]);
     carregandoAmigos = false;
     desenharAmigos();
   } catch (e) {
@@ -1558,7 +1741,7 @@ function sugestoesDeAmigos() {
     const id = identidadeReal(c.id);
     lista.set(id, { id, nome: c.nome, partidas: c.partidas });
   }
-  return [...lista.values()].filter(p => p.id && p.id !== eu && !ja.has(p.id));
+  return [...lista.values()].filter(p => p.id && p.id !== eu && !ja.has(p.id) && !ehBloqueado(p.id));
 }
 
 // presenca: { on, texto } (amigos) ou null
@@ -1596,7 +1779,7 @@ function desenharAmigos(mensagem = "") {
   status.textContent = mensagem;
   const mostrar = !mensagem && !carregandoAmigos;
   $("amigos-adicionar").hidden = !lerUsuario() || (!!mensagem && !carregandoAmigos);
-  for (const id of ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes"]) $(id).hidden = !mostrar;
+  for (const id of ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes", "amigos-bloqueados"]) $(id).hidden = !mostrar;
   if (!mostrar) return;
   const porId = (nomesAtuais && nomesAtuais.porId) || {};
   const nomeDaPessoa = (id, reserva = "") => nomesDosAmigos[id] || porId[id] || reserva;
@@ -1610,7 +1793,8 @@ function desenharAmigos(mensagem = "") {
     const botoes = elemento("span", "botoes-amigo");
     botoes.append(
       botaoDePessoa("Recusar", "link", () => recusarAmizade(id).then(() => { delete pedidosAgora[id]; }), `Recusar o pedido de ${p.nome}`),
-      botaoDePessoa("Aceitar", "principal", () => aceitarAmizade(id).then(() => { delete pedidosAgora[id]; }), `Aceitar o pedido de ${p.nome}`));
+      botaoDePessoa("Aceitar", "principal", () => aceitarAmizade(id).then(() => { delete pedidosAgora[id]; }), `Aceitar o pedido de ${p.nome}`),
+      botaoMaisDaPessoa(id, nomeDaPessoa(id, p.nome)));
     li.appendChild(botoes);
     listaPedidos.appendChild(li);
   }
@@ -1632,6 +1816,7 @@ function desenharAmigos(mensagem = "") {
         "Vocês saem do ranking um do outro e não podem mais se convidar para a sala.", "Desfazer", true)) return;
       await desfazerAmizade(a.id);
     }, `Desfazer a amizade com ${a.nome}`));
+    li.appendChild(botaoMaisDaPessoa(a.id, a.nome));
     listaAmigos.appendChild(li);
   }
   listaAmigos.hidden = !amigos.length;
@@ -1665,6 +1850,29 @@ function desenharAmigos(mensagem = "") {
     listaSugestoes.appendChild(li);
   }
   $("amigos-sugestoes").hidden = !sugestoes.length;
+
+  // quem eu bloqueei
+  const bloqueados = Object.keys(bloqueadosAgora).filter(id => identidadeReal(id) === id || !bloqueadosAgora[identidadeReal(id)]);
+  const listaBloqueados = $("lista-bloqueados");
+  listaBloqueados.innerHTML = "";
+  for (const id of bloqueados) {
+    const nome = nomeDaPessoa(id, "Alguém");
+    const li = linhaDePessoa(id, nome, "bloqueado");
+    li.appendChild(botaoDePessoa("Desbloquear", "link", () => desbloquear(id), `Desbloquear ${nome}`));
+    listaBloqueados.appendChild(li);
+  }
+  $("amigos-bloqueados").hidden = !bloqueados.length;
+}
+
+// O "⋯" ao lado de uma pessoa: Bloquear / Denunciar.
+function botaoMaisDaPessoa(id, nome) {
+  const b = document.createElement("button");
+  b.className = "mais-pessoa";
+  b.textContent = "⋯";
+  b.setAttribute("aria-label", `Bloquear ou denunciar ${nome}`);
+  b.title = "Bloquear ou denunciar";
+  b.onclick = () => opcoesDaPessoa(id, nome);
+  return b;
 }
 
 // O campo "nome de usuário" da tela Amigos.
@@ -1715,7 +1923,7 @@ function quemDaParaConvidar(todos, p = partida) {
   for (const [id, r] of Object.entries(todos || {})) {
     if (!r || typeof r.nome !== "string" || !r.nome || typeof r.chave !== "string") continue;
     if (identidadeReal(id) !== id) continue; // nome juntado a outro: vale o outro
-    if (id === eu || naSala.has(id)) continue;
+    if (id === eu || naSala.has(id) || ehBloqueado(id)) continue;
     lista.push({ id, nome: r.nome, partidas: jogaram.get(id) || 0 });
   }
   const on = p => (presencaDosAmigos[p.id] && presencaDosAmigos[p.id].on ? 1 : 0);
@@ -1786,6 +1994,10 @@ function desenharConvites(mensagem = "") {
     : convidarSoAmigos ? "Só os seus amigos aparecem aqui, e nenhum está fora da sala. Adicione amigos ou mande o código por mensagem."
     : "Ainda não tem mais ninguém com nome de usuário no app. Mande o código por mensagem.");
   $("convidar-amigos").hidden = !!mensagem || !convidarSoAmigos;
+  const online = mensagem ? [] : onlineParaConvidar();
+  const botaoOnline = $("convidar-online");
+  botaoOnline.hidden = online.length < 2; // (com um só, o botão dele já está ali)
+  if (!botaoOnline.disabled) botaoOnline.textContent = `Convidar os ${online.length} online`;
 }
 
 async function convidar(p, botao = {}) {
@@ -1798,21 +2010,51 @@ async function convidar(p, botao = {}) {
   const u = lerUsuario();
   try {
     if (u && convidarSoAmigos) await garantirUsuario(u.nome); // (as regras conferem que o convite é meu, de amigo)
-    await comLimite(set(ref(db, `convites/${p.id}/${codigo}`), {
-      de: eu.nome, deUid: minhaUid(), ...(u && u.id ? { deId: u.id } : {}), em: serverTimestamp()
-    }));
+    await gravarConvite(codigo, eu.nome, p.id);
   } catch (e) {
     botao.disabled = false;
     botao.textContent = "Convidar";
     avisar(mensagemDeErro(e), "Não deu para convidar");
     return false;
   }
-  convidadosAgora.add(`${codigo}:${p.id}`);
   botao.className = "convidado";
   botao.textContent = "Convidado";
   if (typeof botao.setAttribute === "function") botao.setAttribute("aria-label", `${p.nome} foi convidado`);
-  avisarConvidado(codigo, p.id);
   return true;
+}
+
+// O convite no banco (de: o meu nome na sala) e a notificação.
+async function gravarConvite(codigo, meuNome, id) {
+  const u = lerUsuario();
+  await comLimite(set(ref(db, `convites/${id}/${codigo}`), {
+    de: meuNome, deUid: minhaUid(), ...(u && u.id ? { deId: u.id } : {}), em: serverTimestamp()
+  }));
+  convidadosAgora.add(`${codigo}:${id}`);
+  avisarConvidado(codigo, id);
+}
+
+// Os amigos online (e ainda não convidados para esta sala).
+function onlineParaConvidar() {
+  if (!sessao || !convidarSoAmigos) return [];
+  return pessoasParaConvidar.filter(p => presencaDosAmigos[p.id] && presencaDosAmigos[p.id].on &&
+    !convidadosAgora.has(`${sessao.codigo}:${p.id}`));
+}
+
+async function convidarOnline() {
+  const botao = $("convidar-online");
+  const alvos = onlineParaConvidar();
+  if (!alvos.length) return 0;
+  botao.disabled = true;
+  botao.textContent = "Convidando…";
+  let feitos = 0;
+  for (const p of alvos) if (await convidar(p)) feitos++;
+  botao.disabled = false;
+  desenharConvites();
+  if (feitos) {
+    ultimoAviso = Date.now();
+    mostrarLegenda([feitos === 1 ? "1 amigo convidado" : `${feitos} amigos convidados`, "Quem aceitar entra direto na sala."]);
+  }
+  return feitos;
 }
 
 // Pede ao servidor de avisos a notificação do convite (ele confere no banco).
@@ -1879,7 +2121,8 @@ function convitesParaMostrar(agora = Date.now()) {
   const vistos = convitesVistos();
   return Object.entries(convitesRecebidos || {})
     .filter(([codigo, c]) => /^\d{5}$/.test(codigo) && c && typeof c.de === "string" && typeof c.em === "number" &&
-      agora - c.em < VALIDADE_DO_CONVITE && !vistos[`${codigo}:${c.em}`] && !(sessao && sessao.codigo === codigo))
+      agora - c.em < VALIDADE_DO_CONVITE && !vistos[`${codigo}:${c.em}`] && !(sessao && sessao.codigo === codigo) &&
+      !(typeof c.deId === "string" && ehBloqueado(c.deId)))
     .sort(([, a], [, b]) => b.em - a.em);
 }
 
@@ -2262,6 +2505,22 @@ function sairDoPodio() {
   reiniciarVez();
 }
 
+// Convida para a sala nova os amigos que jogaram a partida (os outros, as
+// regras não deixam). Devolve os nomes de quem foi convidado.
+async function convidarTurma(codigo, turma) {
+  const amigos = await lerAmigos().catch(() => null);
+  if (!amigos) return [];
+  const nomes = [];
+  const vistos = new Set();
+  for (const j of turma) {
+    const id = identidadeReal(j.id);
+    if (vistos.has(id) || !ehAmigo(id, amigos) || ehBloqueado(id)) continue;
+    vistos.add(id);
+    try { await gravarConvite(codigo, nomeJogador, id); nomes.push(j.nome); } catch { /* segue com os outros */ }
+  }
+  return nomes;
+}
+
 async function jogarDeNovo() {
   const botao = $("podio-revanche");
   if (botao.disabled) return;
@@ -2270,6 +2529,8 @@ async function jogarDeNovo() {
   const modo = modoDaSala();
   const soDados = soDadosDaSala(partida);
   const uid = auth.currentUser && auth.currentUser.uid;
+  // a turma (com nome de usuário): os amigos ganham convite para a revanche
+  const turma = partida ? jogadoresDe(partida).filter(j => j.uid !== uid && typeof j.id === "string" && j.id) : [];
   botao.disabled = true;
   botao.textContent = convite ? "Entrando…" : "Criando sala…";
   try {
@@ -2286,8 +2547,11 @@ async function jogarDeNovo() {
       const codigo = await criar(nomeJogador, modo, soDados);
       // avisa quem ainda está no pódio da sala antiga
       if (antigo && uid) update(ref(db, `partidas/${antigo}/jogadores/${uid}`), { revanche: codigo }).catch(() => {});
+      const convidados = await convidarTurma(codigo, turma);
       ultimoAviso = Date.now();
-      mostrarLegenda(["Revanche criada!", `Quem ainda está no pódio vê o botão para entrar. Para os outros, passe o código ${codigo} (botão Código).`]);
+      mostrarLegenda(["Revanche criada!", convidados.length
+        ? `${juntarNomes(convidados)} ${convidados.length === 1 ? "recebeu" : "receberam"} convite. Quem ainda está no pódio vê o botão para entrar; para os outros, passe o código ${codigo}.`
+        : `Quem ainda está no pódio vê o botão para entrar. Para os outros, passe o código ${codigo} (botão Código).`]);
     }
   } catch (e) {
     ultimoAviso = Date.now();
@@ -3077,9 +3341,10 @@ let ultimaMensagemEnviada = 0;
 function mensagensDaSala() {
   const lista = [];
   for (const j of jogadoresDe(partida)) {
+    if (j.uid !== minhaUid() && typeof j.id === "string" && ehBloqueado(j.id)) continue; // bloqueado: as mensagens somem
     for (const [id, m] of Object.entries(j.mensagens || {})) {
       if (!m || (typeof m.t !== "string" && typeof m.e !== "string")) continue;
-      lista.push({ chave: `${j.uid}/${id}`, uid: j.uid, nome: j.nome || "Alguém",
+      lista.push({ chave: `${j.uid}/${id}`, uid: j.uid, nome: j.nome || "Alguém", id: typeof j.id === "string" ? j.id : null,
         texto: typeof m.t === "string" ? m.t.slice(0, 200) : null,
         emoji: ehEmoji(m.e) ? m.e : null,
         em: typeof m.em === "number" ? m.em : Date.now() });
@@ -3149,6 +3414,11 @@ function desenharChat(paraOFim = false) {
     balao.className = "chat-balao";
     balao.textContent = texto;
     li.append(bolinha, balao);
+    if (!minha && m.id) {
+      li.classList.add("tocavel");
+      li.title = `${m.nome} · toque para bloquear ou denunciar`;
+      li.onclick = () => opcoesDaPessoa(m.id, m.nome, { sala: sessao && sessao.codigo, uid: m.uid });
+    }
     lista.appendChild(li);
   });
   if (paraOFim || noFim) lista.scrollTop = lista.scrollHeight;
@@ -3329,7 +3599,7 @@ window.familia = {
   historicoMudou, sincronizarHistorico, registrarNomeSePrecisar, alternarReacoes, reagir, lerRanking,
   abrirChat, fecharChat, enviarMensagem, comecarPartida, voltarParaSala, continuarSemQuemFalta,
   rodadasQueFaltam, abrirConvites, fecharConvites, filtrarConvites, nomesDaSala, lerNomesDaSala,
-  abrirAmigos, adicionarAmigo, amizadesMudaram,
+  abrirAmigos, adicionarAmigo, amizadesMudaram, convidarOnline, excluirConta, opcoesDaPessoa,
   jogadoresNaSala: () => (partida ? jogadoresDe(partida).filter(j => !dispensadosDe(partida)[j.uid]).length : 0),
   soDadosDoApp: () => !!(sessao && partida && !partida.revelada && !partida.encerrada && soDadosDaSala()),
   ativa: () => !!sessao,

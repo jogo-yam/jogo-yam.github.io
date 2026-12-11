@@ -4144,6 +4144,57 @@ tbody td.riscando::after {
 .nome-amigo { display: flex; flex-direction: column; min-width: 0; }
 .nome-amigo small { font-size: 12px; font-weight: 600; color: var(--texto-suave); }
 .nome-amigo small.presenca.on { color: var(--acento); } /* "online", junto do pontinho verde */
+
+/* ⋯ ao lado de cada pessoa (Bloquear / Denunciar) */
+button.mais-pessoa {
+  flex-shrink: 0;
+  min-width: 36px;
+  padding: 4px 8px;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 1px;
+  color: var(--texto);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.lista-amigos li { gap: 4px; }
+.chat-msg.tocavel { cursor: pointer; }
+.convidar-online { margin: 0 0 10px; }
+.link-excluir-conta { display: block; margin: 14px auto 0; padding: 6px; font-size: 14px; }
+
+/* estatísticas: média por casa */
+.tabela-casas { width: 100%; height: auto; border-collapse: collapse; table-layout: auto; font-size: 14px; }
+.tabela-casas th, .tabela-casas td {
+  height: auto;
+  padding: 5px 8px;
+  font-size: 14px;
+  border-right: none;
+  border-bottom: 1px solid var(--borda);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tabela-casas th { font-size: 12px; font-weight: 700; color: var(--texto-suave); background: none; position: static; }
+.tabela-casas th:first-child, .tabela-casas td:first-child { text-align: left; font-weight: 600; }
+.tabela-casas tr:last-child td { border-bottom: none; }
+.tabela-casas td.mais-riscada { color: var(--perigo); font-weight: 700; }
+
+/* conquistas */
+.conquistas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.conquistas li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 10px; }
+.conquistas li div { display: flex; flex-direction: column; min-width: 0; }
+.conquistas li small { font-size: 12px; color: var(--texto-suave); }
+.conquista-icone {
+  display: grid; place-items: center; flex-shrink: 0;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: color-mix(in srgb, var(--texto-suave) 18%, transparent);
+  color: var(--texto-suave);
+}
+.conquista-icone .icone { margin: 0; width: 18px; height: 18px; }
+.conquistas li:not(.feita) strong { color: var(--texto-suave); }
+.conquistas li.feita { border-color: color-mix(in srgb, var(--foco) 60%, var(--borda)); }
+.conquistas li.feita .conquista-icone { background: var(--foco); color: var(--foco-texto); }
 .botoes-amigo { display: flex; flex: none; align-items: center; gap: 4px; }
 .lista-amigos button.link { min-height: 36px; padding: 6px 8px; font-size: 14px; color: var(--texto-suave); }
 .amigos-contador {

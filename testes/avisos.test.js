@@ -262,6 +262,12 @@ test("tarefa diária: apaga a sala vencida, tira da lista a que sumiu e avisa qu
     },
     convites: {
       jbia: { 33333: { de: "Davi", deUid: "davi", em: agora - 2 * dia }, 44444: { de: "Davi", deUid: "davi", em: agora - 60000 } }
+    },
+    identidades: { jbia: { nome: "Bia", chave: "bia" }, jcaio: { nome: "Caio", chave: "caio" } },
+    presenca: {
+      // o celular velho da Bia, parado há 40 dias, sai; o de agora fica
+      jbia: { velho: { on: false, em: agora - 40 * dia }, novo: { on: true, em: agora - 60000 } },
+      jcaio: { tablet: { on: false, em: agora - 2 * dia } }
     }
   };
   const pedidos = [];
@@ -281,7 +287,9 @@ test("tarefa diária: apaga a sala vencida, tira da lista a que sumiu e avisa qu
   const env = { FIREBASE_DB: "https://teste.firebaseio.com", FIREBASE_CHAVE: "chave", VAPID_PUBLICA: publica, VAPID_PRIVADA: JSON.stringify(jwk) };
   const r = await tarefaDiaria(env, agora, buscar);
   assert.equal(r.status, 200, r.motivo);
-  assert.deepEqual(r.feito, { salas: 4, apagadas: 1, tiradas: 2, avisados: 1, convites: 1 });
+  assert.deepEqual(r.feito, { salas: 4, apagadas: 1, tiradas: 2, avisados: 1, convites: 1, presencas: 1 });
+  assert.deepEqual(Object.keys(banco.presenca.jbia), ["novo"], "a presença parada há 40 dias saiu");
+  assert.deepEqual(Object.keys(banco.presenca.jcaio), ["tablet"]);
   assert.deepEqual(Object.keys(banco.convites.jbia), ["44444"], "o convite de 2 dias atrás saiu; o de agora fica");
   assert.equal(banco.partidas[11111], undefined, "a vencida foi apagada");
   assert.deepEqual(Object.keys(banco.abertas).sort(), ["33333", "44444", "lixo"]);
@@ -391,4 +399,40 @@ test("vez: o aviso pode chegar antes da gravação da jogada (vêm as casas nova
   assert.equal((await pedir(antes(), "davi", true, { casas: "1" })).enviados.length, 0, "só número inteiro");
   // a gravação chegou primeiro (banco já com 1): as casas do pedido não mudam nada
   assert.equal((await pedir(salaCom({ push }), "davi", true, { casas: 1 })).enviados.length, 1);
+});
+
+test("pedido de amizade: avisa os aparelhos de quem recebeu, uma vez só, e só pedido novo", async () => {
+  const { tratarAmizade } = await carregar();
+  const { jwk, publica } = chavesVapid();
+  const cel = celular();
+  const agora = 60 * 24 * 60 * 60 * 1000;
+  const banco = {
+    pedidosAmizade: { jbia: { jdavi: { nome: "Davi", em: agora - 3000 }, jzeca: { nome: "Zeca", em: agora - 10 * 60000 } } },
+    avisos: { jbia: { celular: { endpoint: "https://fcm.googleapis.com/wp/bia", p256dh: cel.p256dh, auth: cel.auth, em: 1 } } }
+  };
+  const enviados = [];
+  const buscar = async (url, opcoes = {}) => {
+    if (url.includes("firebaseio")) {
+      const caminho = url.replace(/^https:\/\/teste\.firebaseio\.com\//, "").replace(/\.json\?.*/, "").split("/");
+      const valor = caminho.reduce((o, k) => (o ? o[k] : undefined), banco) ?? null;
+      return { ok: true, json: async () => JSON.parse(JSON.stringify(valor)) };
+    }
+    enviados.push({ url, opcoes });
+    return { ok: true, status: 201 };
+  };
+  const env = { FIREBASE_DB: "https://teste.firebaseio.com", VAPID_PUBLICA: publica, VAPID_PRIVADA: JSON.stringify(jwk) };
+  const pedido = (de, para = "jbia") => tratarAmizade({ token: "tok", para, de }, env, agora, buscar);
+  const r = await pedido("jdavi");
+  assert.equal(r.status, 200, r.motivo);
+  assert.equal(enviados.length, 1);
+  const dados = JSON.parse(decifrar(enviados[0].opcoes.body, cel));
+  assert.equal(dados.tipo, "amizade");
+  assert.equal(dados.texto, "Davi quer ser seu amigo. Toque para responder.");
+  enviados.length = 0;
+  assert.equal((await pedido("jdavi")).motivo, "já avisado");
+  assert.equal((await pedido("jzeca")).motivo, "pedido antigo");
+  assert.equal((await pedido("jninguem")).motivo, "sem pedido");
+  assert.equal((await pedido("jdavi", "../x")).status, 400);
+  assert.equal((await pedido("jbia")).status, 400, "para si mesmo");
+  assert.equal(enviados.length, 0);
 });

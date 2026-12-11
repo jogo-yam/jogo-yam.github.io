@@ -292,6 +292,44 @@ export async function tratarConvite(pedido, env, agora = Date.now(), buscar = fe
   return { status: enviados ? 200 : 502, motivo: `avisados ${enviados} de ${aparelhos.length}` };
 }
 
+// ---------- pedido de amizade ----------
+// O app grava pedidosAmizade/<para>/<de> (as regras conferem que é do dono do
+// nome) e chama aqui: o servidor lê o pedido e manda a notificação para os
+// aparelhos de quem recebeu. O mesmo pedido não é avisado duas vezes.
+const PEDIDO_NOVO = 2 * 60 * 1000;
+const pedidosAvisados = new Map(); // "<para>:<de>:<em>" -> quando
+
+export async function tratarAmizade(pedido, env, agora = Date.now(), buscar = fetch) {
+  const { token, para, de } = pedido || {};
+  const ehId = v => /^[A-Za-z0-9_-]{1,40}$/.test(String(v));
+  if (typeof token !== "string" || !ehId(para) || !ehId(de) || para === de) return { status: 400, motivo: "pedido inválido" };
+  const com = caminho => `${env.FIREBASE_DB}/${caminho}.json?auth=${encodeURIComponent(token)}`;
+  const r = await buscar(com(`pedidosAmizade/${para}/${de}`));
+  if (!r.ok) return { status: 403, motivo: "sem acesso ao pedido" };
+  const p = await r.json();
+  if (!p || typeof p.nome !== "string" || !p.nome) return { status: 204, motivo: "sem pedido" };
+  if (typeof p.em !== "number" || Math.abs(agora - p.em) > PEDIDO_NOVO) return { status: 204, motivo: "pedido antigo" };
+  const marca = `${para}:${de}:${p.em}`;
+  for (const [k, quando] of pedidosAvisados) if (agora - quando > PEDIDO_NOVO * 2) pedidosAvisados.delete(k);
+  if (pedidosAvisados.has(marca)) return { status: 204, motivo: "já avisado" };
+
+  const a = await buscar(com(`avisos/${para}`));
+  const aparelhos = a.ok ? Object.values((await a.json()) || {}).filter(i => i && typeof i.endpoint === "string" && i.p256dh && i.auth) : [];
+  if (!aparelhos.length) return { status: 204, motivo: "não pediu avisos" };
+  pedidosAvisados.set(marca, agora);
+  const dados = {
+    tipo: "amizade",
+    titulo: "Pedido de amizade no YAM",
+    texto: `${p.nome.slice(0, 20)} quer ser seu amigo. Toque para responder.`,
+    de: String(de)
+  };
+  let enviados = 0;
+  for (const i of aparelhos) {
+    try { if ((await enviarPush(i, dados, env, buscar)).ok) enviados++; } catch { /* segue para o próximo */ }
+  }
+  return { status: enviados ? 200 : 502, motivo: `avisados ${enviados} de ${aparelhos.length}` };
+}
+
 // ---------- todo dia: o prazo de quem pausou e a limpeza ----------
 // O app põe cada sala nova em abertas/<código>. Uma vez por dia (cron, no fim da
 // tarde no Brasil) o servidor entra no Firebase como visitante anônimo e, para
@@ -300,6 +338,7 @@ export async function tratarConvite(pedido, env, agora = Date.now(), buscar = fe
 // quem pausou que ela vai fechar. Assim não depende de alguém abrir o app.
 
 const FOLGA = 10 * 60 * 1000; // relógio: só apaga 10 min depois do que as regras deixam
+const PRESENCA_PARADA = 30 * UM_DIA + FOLGA;
 
 // Com FIREBASE_RENOVAR (segredo: o "refresh token" de um visitante anônimo
 // criado uma vez), entra sempre como o mesmo visitante; sem ele, cria um novo.
@@ -430,6 +469,21 @@ export async function tarefaDiaria(env, agora = Date.now(), buscar = fetch) {
       }
     }
   } catch { /* fica para amanhã */ }
+  // presença de aparelho parado há mais de 30 dias (celular trocado, app
+  // reinstalado): sai do banco (as regras deixam qualquer um com login apagar)
+  feito.presencas = 0;
+  try {
+    const r = await buscar(com("identidades"));
+    const ids = Object.keys(r.ok ? (await r.json()) || {} : {}).filter(id => /^[A-Za-z0-9_-]{1,40}$/.test(id));
+    for (const id of ids) {
+      const p = await buscar(com(`presenca/${id}`));
+      const aparelhos = p.ok ? (await p.json()) || {} : {};
+      for (const [uid, d] of Object.entries(aparelhos)) {
+        if (d && typeof d.em === "number" && d.em > agora - PRESENCA_PARADA) continue;
+        if ((await buscar(com(`presenca/${id}/${uid}`), { method: "DELETE" })).ok) feito.presencas++;
+      }
+    }
+  } catch { /* fica para amanhã */ }
   return { status: 200, motivo: JSON.stringify(feito), feito };
 }
 
@@ -450,7 +504,7 @@ export default {
     const cors = cabecalhosCors(request.headers.get("Origin") || "", env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const url = new URL(request.url);
-    const tratar = { "/vez": tratarVez, "/pausa": tratarPausa, "/convite": tratarConvite }[url.pathname];
+    const tratar = { "/vez": tratarVez, "/pausa": tratarPausa, "/convite": tratarConvite, "/amizade": tratarAmizade }[url.pathname];
     if (request.method !== "POST" || !tratar) {
       return new Response("YAM avisos", { status: url.pathname === "/" ? 200 : 404, headers: cors });
     }

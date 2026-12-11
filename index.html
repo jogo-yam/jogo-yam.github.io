@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=146">
+  <link rel="manifest" href="manifest.json?v=147">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=146">
+  <link rel="stylesheet" href="style.css?v=147">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -367,6 +367,10 @@
       <h2>Já jogaram com você</h2>
       <ul id="lista-sugestoes" class="convidar-lista lista-amigos"></ul>
     </div>
+    <div id="amigos-bloqueados" class="bloco" hidden>
+      <h2>Bloqueados</h2>
+      <ul id="lista-bloqueados" class="convidar-lista lista-amigos"></ul>
+    </div>
   </div>
 </section>
 
@@ -403,6 +407,7 @@
       <p id="explica-codigo" class="dica dica-codigo" hidden>Seu nome de usuário é só seu. Guarde o código: com ele você
         entra em outro aparelho (celular ou computador) com seu nome e todo o seu histórico.</p>
       <button id="link-recuperar" class="link link-recuperar" onclick="abrirRecuperar()">Já tem nome de usuário? Recuperar com o código</button>
+      <button id="botao-excluir-conta" class="link perigo link-excluir-conta" onclick="excluirMinhaConta()" hidden>Excluir minha conta</button>
       <div class="linha-tema">
         <span>Modo escuro</span>
         <button id="botao-tema" class="tema" role="switch" aria-checked="false"
@@ -487,6 +492,8 @@
           podem te convidar para uma sala, e eles veem quando você está com o app aberto (online) ou quando foi
           visto pela última vez. Se você trocar de nome, quem jogou com você passa a ver o nome novo no
           histórico e nas estatísticas.</li>
+        <li>Você pode bloquear ou denunciar alguém em Amigos ou tocando numa mensagem do chat. A denúncia vai só para
+          quem cuida do YAM. Em Mais → Excluir minha conta, tudo do seu nome de usuário sai da nuvem.</li>
       </ul>
     </div>
 
@@ -764,6 +771,7 @@
     <h2 id="convidar-titulo">Convidar para a sala</h2>
     <p class="dica">Seus amigos recebem o convite na hora, com um botão para entrar. Sem digitar código.</p>
     <input id="convidar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" aria-label="Procurar pelo nome" oninput="familia.filtrarConvites()" hidden>
+    <button id="convidar-online" class="principal largo convidar-online" onclick="familia.convidarOnline()" hidden>Convidar os online</button>
     <ul id="convidar-lista" class="convidar-lista"></ul>
     <p id="convidar-vazio" class="dica convidar-vazio" role="status" hidden></p>
     <button id="convidar-amigos" class="link convidar-amigos" onclick="familia.fecharConvites(); abrirAmigos()" hidden>Adicionar amigos</button>
@@ -812,20 +820,20 @@
   <div class="janela-caixa caixa-novidades" role="dialog" aria-modal="true" aria-labelledby="novidades-titulo">
     <h2 id="novidades-titulo">Novidades no YAM</h2>
     <ul class="lista-novidades">
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg></span>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-estrela"/></svg></span>
+        <span><strong>Conquistas</strong>Em Estatísticas: 16 conquistas, como o primeiro YAM e o bônus nas 4 colunas, com quanto falta para cada uma.</span></li>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-grafico"/></svg></span>
+        <span><strong>Média por casa</strong>Também em Estatísticas: quanto você faz em média em cada casa e quantas vezes risca cada uma.</span></li>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-repetir"/></svg></span>
+        <span><strong>Revanche com a turma</strong>No Jogar de novo, os amigos que jogaram recebem convite. Na lista de convidar, chame todos os online de uma vez.</span></li>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-cadeado"/></svg></span>
+        <span><strong>Bloquear, denunciar e excluir a conta</strong>No ⋯ ao lado de cada amigo ou tocando numa mensagem do chat. A conta se exclui em Mais.</span></li>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg></span>
         <span><strong>Amigos</strong>Em Mais → Amigos: adicione pelo nome de usuário ou entre quem já jogou com você. Quem está online aparece com o pontinho verde.</span></li>
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg></span>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg></span>
         <span><strong>Ranking e convites só com amigos</strong>O ranking mostra você e os seus amigos, e só eles podem te convidar para uma sala.</span></li>
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ampulheta"/></svg></span>
-        <span><strong>Chegou atrasado?</strong>Numa partida com vez que já começou, escolha jogar as rodadas que perdeu na hora ou no final.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajustes"/></svg></span>
-        <span><strong>Mesas, dados e texturas</strong>10 cores de mesa, 8 de dados e 6 texturas, em Mais. Deslize cada fileira para ver todas.</span></li>
       <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ampulheta"/></svg></span>
-        <span><strong>Várias partidas em pausa</strong>Comece outra sem perder a de agora: as pausadas ficam no topo do histórico.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg></span>
-        <span><strong>Os dados de cada um</strong>Na sala, os dados de quem está jogando aparecem na cor que a pessoa escolheu.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sino"/></svg></span>
-        <span><strong>Avisos para quem pausou</strong>Com os avisos ligados, o app chama você quando os outros voltam e quando a sala está para fechar.</span></li>
+        <span><strong>Chegou atrasado?</strong>Numa partida com vez que já começou, escolha jogar as rodadas que perdeu na hora ou no final.</span></li>
     </ul>
     <button class="principal largo" onclick="fecharNovidades()">Entendi</button>
   </div>
@@ -888,7 +896,7 @@
   </div>
 </div>
 
-<script src="app.js?v=146"></script>
+<script src="app.js?v=147"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -902,7 +910,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=146"></script>
+<script type="module" src="familia.js?v=147"></script>
 
 <!-- Service Worker -->
 <script>

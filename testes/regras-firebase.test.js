@@ -277,3 +277,64 @@ test("regras: presença (online) só no próprio aparelho, de quem é dono do no
   assert.equal(await gravar("uidIvo", "presenca/jivo/uidIvo", agora), "negado", "o nome foi para o tablet");
   assert.equal(await apagar("uidIvo", "presenca/jivo/uidIvo"), "ok", "o próprio aparelho sempre pode apagar");
 });
+
+test("regras: bloquear (só o dono do nome lê e grava) barra pedido de amizade e convite", { skip: pular }, async () => {
+  await gravar("admin", "identidades/jjo", { nome: "Jo", chave: "jo" });
+  await gravar("admin", "usuarios/jo", { dono: "uidJo", segredo: "4".repeat(64), nome: "Jo" });
+  await gravar("admin", "identidades/jka", { nome: "Ka", chave: "ka" });
+  await gravar("admin", "usuarios/ka", { dono: "uidKa", segredo: "5".repeat(64), nome: "Ka" });
+  assert.equal(await gravar("uidKa", "bloqueados/jjo/jka", true), "negado", "só o dono bloqueia");
+  assert.equal(await gravar("uidJo", "bloqueados/jjo/jjo", true), "negado", "a si mesmo, não");
+  assert.equal(await gravar("uidJo", "bloqueados/jjo/jka", true), "ok");
+  assert.equal(await ler("uidKa", "bloqueados/jjo"), "negado", "a lista é só de quem bloqueou");
+  assert.deepEqual(await ler("uidJo", "bloqueados/jjo"), { jka: true });
+  const pedido = { nome: "Ka", em: { ".sv": "timestamp" } };
+  assert.equal(await gravar("uidKa", "pedidosAmizade/jjo/jka", pedido), "negado", "bloqueado não pede amizade");
+  assert.equal(await apagar("uidJo", "bloqueados/jjo/jka"), "ok", "desbloquear");
+  assert.equal(await gravar("uidKa", "pedidosAmizade/jjo/jka", pedido), "ok");
+});
+
+test("regras: denúncia — do dono do nome, com motivo; ninguém lê pelo app", { skip: pular }, async () => {
+  await gravar("admin", "identidades/jle", { nome: "Le", chave: "le" });
+  await gravar("admin", "usuarios/le", { dono: "uidLe", segredo: "6".repeat(64), nome: "Le" });
+  const denuncia = { motivo: "mensagens", nome: "Mau", sala: "12345", mensagens: "xingou", em: { ".sv": "timestamp" } };
+  assert.equal(await gravar("uidLe", "denuncias/jmau/jle", denuncia), "ok");
+  assert.equal(await gravar("uidX", "denuncias/jmau/jle", denuncia), "negado", "em nome de outro");
+  assert.equal(await gravar("uidLe", "denuncias/jmau/jle", { ...denuncia, motivo: "qualquer" }), "negado");
+  assert.equal(await gravar("uidLe", "denuncias/jle/jle", denuncia), "negado", "a si mesmo");
+  assert.equal(await ler("uidLe", "denuncias/jmau"), "negado");
+  assert.equal(await apagar("uidLe", "denuncias/jmau/jle"), "negado", "não apaga a denúncia");
+});
+
+test("regras: excluir a conta — o dono apaga tudo do nome numa gravação só", { skip: pular }, async () => {
+  await gravar("admin", "usuarios/mi", { dono: "uidMi", segredo: "7".repeat(64), nome: "Mi", id: "jmi" });
+  await gravar("admin", "identidades/jmi", { nome: "Mi", chave: "mi" });
+  await gravar("admin", "identidades/jno", { nome: "No", chave: "no" });
+  await gravar("admin", "fotos/jmi", { chave: "mi", img: "", em: 1 });
+  await gravar("admin", "ranking/mi", { nome: "Mi", total: 300, data: "2026-12-01" });
+  await gravar("admin", "amigos/jmi/jno", true);
+  await gravar("admin", "amigos/jno/jmi", true);
+  await gravar("admin", "avisos/jmi/uidMiTablet", { endpoint: "https://x", p256dh: "a", auth: "b", em: 1 });
+  await gravar("admin", "presenca/jmi/uidMiTablet", { on: false, em: 1 });
+  await gravar("admin", "bloqueados/jmi/jzz", true);
+  const cofre = "c".repeat(64);
+  await gravar("admin", `historicos/${cofre}/123`, { id: 123, data: "2026-12-01", total: 300 });
+  const tudo = {
+    "usuarios/mi": null, "ranking/mi": null, "identidades/jmi": null, "fotos/jmi": null,
+    "amigos/jmi/jno": null, "amigos/jno/jmi": null, "avisos/jmi/uidMiTablet": null,
+    "presenca/jmi/uidMiTablet": null, "bloqueados/jmi/jzz": null, [`historicos/${cofre}/123`]: null
+  };
+  assert.equal(await mudar("uidX", "", tudo), "negado", "quem não é o dono");
+  assert.equal(await apagar("uidX", "identidades/jmi"), "negado");
+  assert.equal(await mudar("uidMi", "", tudo), "ok");
+  assert.equal(await ler("admin", "usuarios/mi"), null);
+  assert.equal(await ler("admin", "identidades/jmi"), null);
+  assert.equal(await ler("admin", "amigos/jno"), null, "sai também da lista do amigo");
+});
+
+test("regras: presença parada há mais de 30 dias, qualquer um com login apaga (a limpeza do servidor)", { skip: pular }, async () => {
+  await gravar("admin", "presenca/jpa/velho", { on: false, em: Date.now() - 40 * 24 * 60 * 60 * 1000 });
+  await gravar("admin", "presenca/jpa/novo", { on: true, em: Date.now() - 60000 });
+  assert.equal(await apagar("uidServidor", "presenca/jpa/velho"), "ok");
+  assert.equal(await apagar("uidServidor", "presenca/jpa/novo"), "negado");
+});

@@ -677,3 +677,77 @@ test("sala simulada: amigos online — o app aberto avisa, os amigos veem online
   await assentar();
   assert.equal(ana.familia('presencaDoAmigo("jdani")'), null);
 });
+
+test("sala simulada: bloquear — sai dos amigos, pedido e mensagens dele somem; desbloquear volta", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const dani = celular(banco, "uidDani", "Dani");
+  comId(banco, dani, "jdani");
+  await ficarAmigos(ana, "jana", dani, "jdani");
+  const codigo = await ana.familia('criar("Ana", "livre", false)');
+  await dani.familia(`entrar("${codigo}", "Dani")`);
+  await assentar();
+  banco.gravar("uidDani", { [`partidas/${codigo}/jogadores/uidDani/mensagens/m1`]: { t: "oi", em: Date.now() } });
+  await assentar();
+  assert.equal(ana.familia("mensagensDaSala().length"), 1);
+
+  await ana.familia('bloquear("jdani", "Dani")');
+  assert.equal(banco.ler("bloqueados/jana/jdani"), true);
+  assert.equal(banco.ler("amigos/jana/jdani"), null, "deixam de ser amigos");
+  assert.equal(banco.ler("amigos/jdani/jana"), null);
+  assert.equal(ana.familia("mensagensDaSala().length"), 0, "as mensagens dele somem do meu chat");
+  banco.gravar("uidDani", { "pedidosAmizade/jana/jdani": { nome: "Dani", em: Date.now() } });
+  ana.familia("pedidosAgora = { jdani: { nome: 'Dani', em: Date.now() } }");
+  assert.equal(ana.familia("pedidosRecebidos().length"), 0, "o pedido dele não aparece");
+
+  // denúncia: vai para denuncias/<dele>/<minha>, com as mensagens
+  await ana.familia(`denunciar("jdani", "Dani", "mensagens", { sala: "${codigo}", uid: "uidDani" })`);
+  const d = banco.ler("denuncias/jdani/jana");
+  assert.equal(d.motivo, "mensagens");
+  assert.equal(d.mensagens, "oi");
+  assert.equal(d.sala, codigo);
+
+  await ana.familia('desbloquear("jdani")');
+  assert.equal(banco.ler("bloqueados/jana/jdani"), null);
+  assert.equal(ana.familia("mensagensDaSala().length"), 1);
+});
+
+test("sala simulada: revanche convida os amigos da turma (os outros, não)", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const dani = celular(banco, "uidDani", "Dani");
+  comId(banco, dani, "jdani");
+  await ficarAmigos(ana, "jana", dani, "jdani");
+  const codigo = await ana.familia('criar("Ana", "livre", false)');
+  await assentar();
+  const nomes = await ana.familia(`convidarTurma("${codigo}", [{ id: "jdani", nome: "Dani" }, { id: "jfabio", nome: "Fabio" }])`);
+  assert.deepEqual([...nomes], ["Dani"]);
+  assert.equal(banco.ler(`convites/jdani/${codigo}/de`), "Ana");
+  assert.equal(banco.ler(`convites/jfabio/${codigo}`), null, "Fabio não é amigo");
+});
+
+test("sala simulada: excluir a conta apaga tudo do nome na nuvem e não registra o nome de novo sozinho", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const eva = celular(banco, "uidEva", "Eva");
+  comId(banco, eva, "jeva");
+  await ficarAmigos(ana, "jana", eva, "jeva");
+  banco.gravar("admin", {
+    "ranking/ana": { nome: "Ana", total: 300, data: "2026-12-01" },
+    "fotos/jana": { chave: "ana", img: "", em: 1 },
+    "presenca/jana/uidAnaTablet": { on: false, em: 1 }
+  });
+  assert.equal(await ana.familia("excluirConta()"), true);
+  for (const caminho of ["usuarios/ana", "identidades/jana", "ranking/ana", "fotos/jana", "amigos/jana", "amigos/jeva/jana", "presenca/jana"]) {
+    assert.equal(banco.ler(caminho), null, `${caminho} saiu`);
+  }
+  assert.equal(banco.ler("identidades/jeva/nome"), "Eva", "o dos outros fica");
+  assert.equal(ana.rodar('localStorage.getItem("yam-usuario")'), null, "o aparelho fica sem nome de usuário");
+  await ana.familia("registrarNomeSePrecisar()");
+  assert.equal(banco.ler("usuarios/ana"), null, "não volta sozinho");
+  await ana.familia("registrarNomeSePrecisar(true)");
+  assert.equal(banco.ler("usuarios/ana/nome"), "Ana", "volta quando a pessoa escolhe o nome de novo");
+});

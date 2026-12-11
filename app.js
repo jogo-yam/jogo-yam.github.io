@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 146;
+const VERSAO = 147;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2721,10 +2721,102 @@ function abrirEstatisticas() {
   destaques.appendChild(lista);
   area.appendChild(destaques);
 
+  area.appendChild(blocoPorCasa(completas));
+  area.appendChild(blocoConquistas(historico));
+
   const contra = blocoConfrontos(historico);
   if (contra) area.appendChild(contra);
 
   mostrarTela("tela-estatisticas");
+}
+
+// ---------- média por casa ----------
+// Para cada casa da tabela: a média de pontos (contando as riscadas como 0) e
+// em quantas das colunas ela foi riscada.
+function blocoPorCasa(completas) {
+  const b = bloco("Média por casa", "Nas 4 colunas de cada partida. Riscada conta como 0.");
+  const tabela = elemento("table", "tabela-casas");
+  const cabeca = elemento("tr");
+  ["Casa", "Média", "Riscou"].forEach(t => cabeca.appendChild(elemento("th", "", t)));
+  tabela.appendChild(elemento("thead")).appendChild(cabeca);
+  const corpo = elemento("tbody");
+  const vezes = completas.length * 4;
+  const linhas = LINHAS_JOGO.map(l => {
+    let soma = 0, riscou = 0;
+    for (const p of completas) for (const c of [0, 1, 2, 3]) {
+      const v = Number(p.valores[`${l}-${c}`]) || 0;
+      soma += v;
+      if (v === 0) riscou++;
+    }
+    return { l, media: soma / vezes, riscou: Math.round((100 * riscou) / vezes) };
+  });
+  const maisRiscada = Math.max(...linhas.map(x => x.riscou));
+  for (const x of linhas) {
+    const tr = elemento("tr");
+    tr.appendChild(elemento("td", "", siglaDaCasa(x.l)));
+    tr.appendChild(elemento("td", "", x.media.toFixed(1).replace(".", ",")));
+    tr.appendChild(elemento("td", x.riscou && x.riscou === maisRiscada ? "mais-riscada" : "", `${x.riscou}%`));
+    corpo.appendChild(tr);
+  }
+  tabela.appendChild(corpo);
+  b.appendChild(tabela);
+  return b;
+}
+
+// ---------- conquistas ----------
+// Calculadas do histórico deste aparelho (as partidas completas). Cada uma:
+// [ícone, título, como ganha, quanto já tem, meta].
+function listaDeConquistas(partidas) {
+  const completas = partidas.filter(p => partidaEstaCompleta(p.valores));
+  const n = completas.length;
+  const yamsNa = p => [0, 1, 2, 3].filter(c => Number(p.valores[`15-${c}`]) > 0).length;
+  const bonusNa = p => { const c = calcularTotais(p.valores).calculados; return [0, 1, 2, 3].filter(col => c[`7-${col}`] > 0).length; };
+  const maior = f => (n ? Math.max(...completas.map(f)) : 0);
+  const yams = completas.reduce((s, p) => s + yamsNa(p), 0);
+  const recorde = maior(p => p.total || 0);
+  const vitorias = completas.filter(p => p.sala && p.sala.posicao === 1).length;
+  const pessoas = confrontos(partidas).length;
+  const semRiscar = completas.some(p => LINHAS_JOGO.every(l => [0, 1, 2, 3].every(c => Number(p.valores[`${l}-${c}`]) > 0))) ? 1 : 0;
+  return [
+    ["dado", "Primeira partida", "Termine uma partida", n, 1],
+    ["dado", "Viciado em dados", "Termine 10 partidas", n, 10],
+    ["dado", "Veterano", "Termine 50 partidas", n, 50],
+    ["dado", "Lenda do YAM", "Termine 100 partidas", n, 100],
+    ["estrela", "Primeiro YAM", "Faça um YAM", yams, 1],
+    ["estrela", "Chuva de YAM", "Faça 25 YAMs", yams, 25],
+    ["estrela", "YAM em tudo", "YAM nas 4 colunas da mesma partida", maior(yamsNa), 4],
+    ["alvo", "Bônus garantido", "Ganhe o bônus de uma coluna", maior(bonusNa), 1],
+    ["alvo", "Bônus completo", "Bônus nas 4 colunas da mesma partida", maior(bonusNa), 4],
+    ["alvo", "Sem riscar", "Termine uma partida sem riscar nenhuma casa", semRiscar, 1],
+    ["grafico", "700 pontos", "Faça 700 pontos numa partida", recorde, 700],
+    ["grafico", "900 pontos", "Faça 900 pontos numa partida", recorde, 900],
+    ["grafico", "1.100 pontos", "Faça 1.100 pontos numa partida", recorde, 1100],
+    ["trofeu", "Primeira vitória", "Ganhe uma partida em sala", vitorias, 1],
+    ["trofeu", "Campeão", "Ganhe 10 partidas em sala", vitorias, 10],
+    ["sala", "Turma grande", "Jogue em sala com 5 pessoas diferentes", pessoas, 5]
+  ].map(([icone, titulo, como, tem, meta]) => ({ icone, titulo, como, tem: Math.min(tem, meta), meta, feita: tem >= meta }));
+}
+
+function blocoConquistas(partidas) {
+  const lista = listaDeConquistas(partidas);
+  const feitas = lista.filter(c => c.feita).length;
+  const b = bloco("Conquistas", `${feitas} de ${lista.length}`);
+  const ul = elemento("ul", "conquistas");
+  // as que faltam: primeiro as mais perto de sair
+  const ordem = [...lista].sort((a, c) => (c.feita - a.feita) || (c.tem / c.meta - a.tem / a.meta));
+  for (const c of ordem) {
+    const li = elemento("li", c.feita ? "feita" : "");
+    const simbolo = elemento("span", "conquista-icone");
+    simbolo.innerHTML = icone(c.icone);
+    const texto = elemento("div");
+    texto.appendChild(elemento("strong", "", c.titulo));
+    texto.appendChild(elemento("small", "", c.feita || c.meta === 1 ? c.como : `${c.como} · ${c.tem.toLocaleString("pt-BR")}/${c.meta.toLocaleString("pt-BR")}`));
+    li.append(simbolo, texto);
+    li.setAttribute("aria-label", `${c.titulo}: ${c.feita ? "conquistada" : `falta, ${c.tem} de ${c.meta}`}`);
+    ul.appendChild(li);
+  }
+  b.appendChild(ul);
+  return b;
 }
 
 // Gráfico de linha (uma série) em SVG, com marcador do recorde e toque para ver cada ponto.
@@ -2962,7 +3054,7 @@ async function salvarNome(evento) {
   else localStorage.removeItem(CHAVE_NOME);
   mostrarNome();
   fecharJanelaNome();
-  if (nomeJogador && window.familia) familia.registrarNomeSePrecisar();
+  if (nomeJogador && window.familia) familia.registrarNomeSePrecisar(true);
 }
 
 // ---------- nome de usuário ----------
@@ -2987,9 +3079,35 @@ function guardarUsuario(u) {
 function mostrarUsuario() {
   const u = lerUsuario();
   document.getElementById("codigo-recuperacao").hidden = !u;
+  document.getElementById("botao-excluir-conta").hidden = !u;
   document.getElementById("explica-codigo").hidden = !u;
   document.getElementById("link-recuperar").hidden = !!u;
   if (u) document.getElementById("codigo-valor").textContent = u.codigo;
+}
+
+// Excluir a conta: tudo do nome de usuário sai da nuvem (familia.excluirConta).
+async function excluirMinhaConta() {
+  const u = lerUsuario();
+  if (!u) return;
+  if (!window.familia) { avisar("Precisa de internet para excluir a conta.", "Sem internet"); return; }
+  if (!await confirmar("Excluir sua conta?",
+    `Sai da nuvem tudo do nome "${u.nome}": o nome de usuário e o código, a foto, o histórico guardado na nuvem, ` +
+    "o ranking, os amigos e os pedidos de amizade. As partidas salvas neste aparelho continuam aqui. Não dá para desfazer.",
+    "Excluir conta", true)) return;
+  const botao = document.getElementById("botao-excluir-conta");
+  botao.disabled = true;
+  botao.textContent = "Excluindo…";
+  try {
+    await familia.excluirConta();
+    ultimoAviso = Date.now();
+    mostrarLegenda(["Conta excluída", "Seu nome de usuário e tudo dele saíram da nuvem."]);
+  } catch (e) {
+    avisar((e && e.message) || "Confira a internet e tente de novo.", "Não deu para excluir");
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Excluir minha conta";
+    mostrarUsuario();
+  }
 }
 
 async function copiarCodigo() {
@@ -4973,8 +5091,8 @@ if (typeof ResizeObserver === "function") {
 // Quem já usava o app vê uma janelinha com o que mudou; quem está chegando agora
 // vê as boas-vindas (e as novidades ficam marcadas como vistas).
 const CHAVE_NOVIDADES = "yam-novidades";
-const NOVIDADES = "amigos-2026-12"; // trocar quando houver novidades novas para mostrar
-const NOVIDADES_ANTERIORES = "visual-pausas-2026-11"; // quem já viu estas não vê de novo os itens antigos
+const NOVIDADES = "conquistas-2026-12"; // trocar quando houver novidades novas para mostrar
+const NOVIDADES_ANTERIORES = "amigos-2026-12"; // quem já viu estas não vê de novo os itens antigos
 
 function fecharNovidades() {
   try { localStorage.setItem(CHAVE_NOVIDADES, NOVIDADES); } catch {}
@@ -5036,7 +5154,7 @@ function proximaBoasVindas() {
   if (nome) definirNome(nome);
   fecharBoasVindas();
   // ganha o nome de usuário (e o código) para o histórico ir para a nuvem
-  if (nome) setTimeout(() => { if (window.familia) familia.registrarNomeSePrecisar(); }, 1000);
+  if (nome) setTimeout(() => { if (window.familia) familia.registrarNomeSePrecisar(true); }, 1000);
 }
 
 function fecharBoasVindas(comGuia = true) {
