@@ -815,11 +815,16 @@ test("app: os dados do desafio só dependem da semente, da vez, da jogada e do d
   assert.notDeepEqual(ana.rodar("[0,1,2,3,4].map(i => faceDoDesafio(1, 0, 1, i))"), ana.rodar("[0,1,2,3,4].map(i => faceDoDesafio(2, 0, 1, i))"));
 });
 
-test("app: a dica segura a quadra para buscar o YAM e marca o que já está bom", () => {
+test("app: a dica marca a quadra no Seco, segura a quadra para buscar o YAM e marca o YAM", () => {
   const banco = new Banco();
   const ana = celular(banco, "uidAna", "Ana");
-  // quatro 6 na 1ª jogada: segurar os 6
+  // quatro 6 na 1ª jogada: a Quadra no Seco (que só aceita a 1ª jogada)
   ana.rodar("mesa.valores = [6, 6, 2, 6, 6]; mesa.jogada = 1; mesa.segurados = [false, false, false, false, false]");
+  const d0 = ana.rodar("calcularDica()");
+  assert.equal(d0.tipo, "marcar");
+  assert.deepEqual([d0.linha, d0.col, d0.valor], [9, 3, 44]);
+  // na 2ª jogada (sem o Seco): segurar os 6 e buscar o YAM
+  ana.rodar("mesa.jogada = 2");
   const d1 = ana.rodar("calcularDica()");
   assert.equal(d1.tipo, "rolar");
   assert.deepEqual([...d1.seguro], [6, 6, 6, 6]);

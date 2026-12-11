@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 151;
+const VERSAO = 152;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4032,7 +4032,6 @@ function desistirDoDesafio() {
 // segurar quais e rolar de novo, ou marcar onde. Pesa todas as mãos possíveis
 // (os 252 jeitos de cair 5 dados, sem contar a ordem) pelo que cada casa rende
 // comparado com o que ela costuma valer, e escolhe o que rende mais em média.
-const REFERENCIA_COMBO = { 9: 25, 10: 35, 11: 25, 12: 30, 15: 12 };
 const ALVO_DA_LINHA = { 9: "a Quadra", 10: "o Full", 11: "a Sequência menor", 12: "a Sequência maior", 13: "o MIN", 14: "o MAX", 15: "o YAM" };
 
 // Os jeitos de cair k dados (ordenados) e a chance de cada um: RESULTADOS[k] = [[faces], chance]
@@ -4062,18 +4061,45 @@ function dicaDisponivel() {
   } catch { return false; }
 }
 
-// O que rende marcar `valor` na casa (para a dica): o valor menos o de costume.
+// Quanto cada casa costuma render (linha → [↓, ↑, D, S]). Marcar agora vale a
+// pena quando rende mais que isso: o resto é o que se perde por gastar a casa.
+// Os números saíram de partidas simuladas: começam no que cada casa rende numa
+// vez dedicada só a ela; depois, a cada rodada de partidas jogadas pela dica, a
+// média de cada casa vira a referência (sem ficar abaixo do começo).
+let RENDE_A_CASA = {
+  0: [2, 2, 2, 1.3],
+  1: [5, 4, 5.7, 4.5],
+  2: [9, 9, 9.1, 6.5],
+  3: [12.5, 12, 13.1, 8.8],
+  4: [15.4, 15, 16.8, 11],
+  5: [21, 18, 21, 12.9],
+  9: [32.5, 9.7, 36.7, 16.3],
+  10: [48.8, 17.8, 52.9, 44.3],
+  11: [16.3, 9.8, 47.5, 28.8],
+  12: [24, 19.5, 60, 31.5],
+  13: [18, 18, 22, 20.5],
+  14: [25, 25, 25, 23.6],
+  15: [3.2, 3.2, 45.1, 1.9]
+};
+let PESO_DO_BONUS = 20;
+// MIN e MAX somam pontos, mas o MIN tem de ficar abaixo do MAX da coluna:
+// um MIN alto com o MAX ainda vazio aperta o MAX (e o contrário).
+let MIN_FOLGADO = 21;
+let MAX_FOLGADO = 24;
+// A subida só abre depois da descida: marcar na descida ganha um empurrão.
+let EMPURRAO_DESCIDA = 3;
+
+// O que rende marcar `valor` na casa (para a dica): o valor menos o de costume,
+// e nos números, se garante ou se perde o bônus.
 function utilidadeDaCasa(linha, col, valor) {
-  let u;
+  let u = valor - RENDE_A_CASA[linha][col];
   if (linha <= 5) {
-    u = valor - REFERENCIA_BONUS[linha];
     const risco = riscoParaOBonus(linha, col, valor).nivel;
-    if (risco === -1) u += 20;
-    else if (risco === 3) u -= 20;
-  } else if (linha === 13) u = valor === 0 ? -12 : 12 - valor; // MIN: quanto menor, melhor
-  else if (linha === 14) u = valor === 0 ? -24 : valor - 24;   // MAX
-  else u = valor - REFERENCIA_COMBO[linha];
-  if (col === 2) u -= 1.5; // a Desordem aceita qualquer ordem: fica para quando nada mais servir
+    if (risco === -1) u += PESO_DO_BONUS;
+    else if (risco === 3) u -= PESO_DO_BONUS;
+  } else if (linha === 13 && valor > 0 && !preenchida(14, col)) u -= Math.max(0, valor - MIN_FOLGADO) * 3;
+  else if (linha === 14 && valor > 0 && !preenchida(13, col)) u -= Math.max(0, MAX_FOLGADO - valor) * 2;
+  if (col === 0) u += EMPURRAO_DESCIDA;
   return u;
 }
 
@@ -4179,20 +4205,33 @@ function textoDaDica(d) {
 }
 
 let dicaAgora = null;
-function mostrarDica() {
-  if (!dicaDisponivel()) return;
+let dicaCalculadaPara = "";
+
+// A dica aparece sozinha na janela dos dados (no lugar do "o que vale"), fora de
+// sala e de desafio. Só refaz a conta quando os dados ou a tabela mudam.
+function desenharDica() {
   const caixa = document.getElementById("dados-dica");
-  caixa.hidden = false;
-  caixa.textContent = "Pensando…";
-  setTimeout(() => {
+  const para = `${mesa.valores.join("")}|${mesa.jogada}|${JSON.stringify(state)}`;
+  if (para !== dicaCalculadaPara) {
     dicaAgora = calcularDica();
-    caixa.replaceChildren(elemento("span", "", textoDaDica(dicaAgora) || "Sem dica agora."));
-    if (dicaAgora && dicaAgora.tipo === "rolar") {
-      const usar = elemento("button", "link", "Segurar assim");
-      usar.onclick = aplicarDica;
-      caixa.appendChild(usar);
-    }
-  }, 30);
+    dicaCalculadaPara = para;
+  }
+  caixa.hidden = !dicaAgora;
+  if (!dicaAgora) return;
+  caixa.replaceChildren(icone_("ajuda"), elemento("span", "", textoDaDica(dicaAgora)));
+  if (dicaAgora.tipo === "rolar" && !jaSeguraADica()) {
+    const usar = elemento("button", "link", "Segurar assim");
+    usar.onclick = aplicarDica;
+    caixa.appendChild(usar);
+  }
+}
+
+const icone_ = nome => { const s = document.createElement("span"); s.className = "dica-icone"; s.innerHTML = icone(nome); return s; };
+
+// Os dados segurados agora já são os da dica?
+function jaSeguraADica() {
+  const seguros = mesa.valores.filter((_, i) => mesa.segurados[i]).sort((a, b) => a - b).join("");
+  return seguros === dicaAgora.seguro.join("");
 }
 
 function aplicarDica() {
@@ -4386,7 +4425,11 @@ function marcarPelosDados(riscar = false) {
   // sem combinação para marcar: a casa sugerida (menor risco para o bônus) fica mais forte
   let sugerida = null;
   const combinacoes = riscar ? [] : combinacoesMarcaveis(mesa.valores);
-  if (combinacoes.length) {
+  const daDica = dicaDisponivel() ? melhorMarcacao([...mesa.valores].sort((a, b) => a - b), mesa.jogada === 1,
+    { casas: new Map(), maos: new Map(), medias: new Map() }) : null;
+  if (daDica && (daDica.valor === 0) === riscar && casas[`${daDica.linha}-${daDica.col}`] !== undefined) {
+    sugerida = `${daDica.linha}-${daDica.col}`;
+  } else if (combinacoes.length) {
     sugerida = `${combinacoes[0][1]}-${combinacoes[0][3]}`;
   } else if (!riscar) {
     const qtd = [0, 0, 0, 0, 0, 0, 0];
@@ -4778,9 +4821,15 @@ function desenharDados(rolando = []) {
   botao.className = fim ? "" : "principal";
   botao.hidden = fim && !marcar.hidden;
 
-  // dica (fora de sala e do desafio); a de antes some quando os dados mudam
-  document.getElementById("dados-botao-dica").hidden = !dicaDisponivel() || rolando.length > 0;
-  document.getElementById("dados-dica").hidden = true;
+  // fora de sala e de desafio, a dica fica no lugar do "o que vale" (a soma continua)
+  const comDica = dicaDisponivel() && !rolando.length;
+  valem.classList.toggle("com-dica", comDica);
+  if (comDica) {
+    valem.textContent = `Soma dos dados: ${mesa.valores.reduce((a, b) => a + b, 0)}`;
+    desenharDica();
+  } else {
+    document.getElementById("dados-dica").hidden = true;
+  }
 }
 
 // ---------- sem zoom no toque duplo ----------

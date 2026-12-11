@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=151">
+  <link rel="manifest" href="manifest.json?v=152">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=151">
+  <link rel="stylesheet" href="style.css?v=152">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -748,14 +748,13 @@
     <h2 id="dados-titulo">Dados</h2>
     <p id="dados-status" class="dica"></p>
     <div id="dados-mesa" class="dados-mesa"></div>
-    <p id="dados-valem" class="dados-valem"></p>
     <p id="dados-dica" class="dados-dica" role="status" hidden></p>
+    <p id="dados-valem" class="dados-valem"></p>
     <div class="fim-acoes">
       <button id="dados-rolar" class="principal" onclick="rolarDados()"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>Rolar</button>
       <button id="dados-marcar" onclick="marcarPelosDados()" hidden><svg class="icone" aria-hidden="true"><use href="#i-lapis"/></svg>Marcar</button>
     </div>
     <div class="links-dados">
-      <button id="dados-botao-dica" class="link" onclick="mostrarDica()" hidden><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg>Dica</button>
       <button class="link" onclick="fecharDados()">Fechar</button>
     </div>
   </div>
@@ -834,7 +833,7 @@
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-pessoa"/></svg></span>
         <span><strong>Perfil do amigo</strong>Tocando no amigo: o recorde, o melhor do mês, o placar de vocês dois em sala e nos desafios.</span></li>
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg></span>
-        <span><strong>Dica de jogada</strong>Na janela dos dados, fora de sala: o botão Dica diz quais dados segurar ou onde marcar.</span></li>
+        <span><strong>Dica de jogada</strong>Na janela dos dados, fora de sala e de desafio: quais dados segurar ou onde marcar, aprendido em milhares de partidas simuladas.</span></li>
       <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-estrela"/></svg></span>
         <span><strong>Conquistas</strong>Em Estatísticas: 16 conquistas, como o primeiro YAM e o bônus nas 4 colunas, com quanto falta para cada uma.</span></li>
       <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-grafico"/></svg></span>
@@ -936,7 +935,7 @@
   </div>
 </div>
 
-<script src="app.js?v=151"></script>
+<script src="app.js?v=152"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -950,7 +949,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=151"></script>
+<script type="module" src="familia.js?v=152"></script>
 
 <!-- Service Worker -->
 <script>

@@ -4274,8 +4274,10 @@ button.mais-pessoa {
 li.desafio-feito .nome-sala { white-space: normal; }
 
 /* dica de jogada (janela dos dados) */
+.dados-valem.com-dica { min-height: 0; margin: 0 0 12px; font-size: 13px; color: var(--texto-suave); }
 .dados-dica {
-  margin: -6px 0 12px;
+  margin: 4px 0 6px;
+  font-weight: 600;
   padding: 8px 12px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--acento) 12%, transparent);
@@ -4283,7 +4285,7 @@ li.desafio-feito .nome-sala { white-space: normal; }
   line-height: 1.4;
 }
 .dados-dica button.link { display: block; margin: 6px auto 0; padding: 4px 8px; font-weight: 700; }
-.links-dados button .icone { margin-right: 4px; }
+.dados-dica .dica-icone .icone { margin-right: 4px; vertical-align: -3px; color: var(--acento); }
 
 /* perfil do amigo */
 .nome-amigo, .lista-amigos li > span.tocavel { min-width: 0; }
