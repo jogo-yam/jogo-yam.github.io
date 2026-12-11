@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=147">
+  <link rel="manifest" href="manifest.json?v=148">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=147">
+  <link rel="stylesheet" href="style.css?v=148">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -884,6 +884,21 @@
 </div>
 
 <!-- Avisos e perguntas do app (no lugar das caixinhas do navegador) -->
+<!-- Excluir a conta: a segunda trava (digitar o nome de usuário) -->
+<div id="janela-excluir-conta" class="janela" hidden>
+  <div class="janela-caixa" role="alertdialog" aria-modal="true" aria-labelledby="excluir-titulo">
+    <h2 id="excluir-titulo">Tem certeza?</h2>
+    <p class="pergunta-texto">Tudo do seu nome de usuário vai sair da nuvem, para sempre. Para confirmar, digite o seu nome de usuário: <strong id="excluir-nome"></strong></p>
+    <input id="excluir-digitado" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20"
+           aria-label="Seu nome de usuário" oninput="conferirNomeParaExcluir()"
+           onkeydown="if (event.key === 'Enter') responderExcluir(true)">
+    <div class="fim-acoes">
+      <button id="excluir-sim" class="perigo" disabled onclick="responderExcluir(true)">Excluir para sempre</button>
+      <button onclick="responderExcluir(false)">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <div id="janela-pergunta" class="janela" hidden>
   <div class="janela-caixa" role="alertdialog" aria-modal="true" aria-labelledby="pergunta-titulo">
     <h2 id="pergunta-titulo"></h2>
@@ -896,7 +911,7 @@
   </div>
 </div>
 
-<script src="app.js?v=147"></script>
+<script src="app.js?v=148"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -910,7 +925,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=147"></script>
+<script type="module" src="familia.js?v=148"></script>
 
 <!-- Service Worker -->
 <script>

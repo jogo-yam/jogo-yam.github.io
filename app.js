@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 147;
+const VERSAO = 148;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -3094,6 +3094,7 @@ async function excluirMinhaConta() {
     `Sai da nuvem tudo do nome "${u.nome}": o nome de usuário e o código, a foto, o histórico guardado na nuvem, ` +
     "o ranking, os amigos e os pedidos de amizade. As partidas salvas neste aparelho continuam aqui. Não dá para desfazer.",
     "Excluir conta", true)) return;
+  if (!await pedirNomeParaExcluir(u.nome)) return; // segunda trava: digitar o próprio nome de usuário
   const botao = document.getElementById("botao-excluir-conta");
   botao.disabled = true;
   botao.textContent = "Excluindo…";
@@ -3108,6 +3109,38 @@ async function excluirMinhaConta() {
     botao.textContent = "Excluir minha conta";
     mostrarUsuario();
   }
+}
+
+// "Tem certeza?": o botão de excluir só acende com o nome de usuário digitado
+// (maiúsculas e acentos não importam). Devolve true (excluir) ou false.
+let respostaExcluir = null;
+
+function pedirNomeParaExcluir(nome) {
+  if (respostaExcluir) respostaExcluir(false);
+  document.getElementById("excluir-nome").textContent = nome;
+  const campo = document.getElementById("excluir-digitado");
+  campo.value = "";
+  document.getElementById("excluir-sim").disabled = true;
+  document.getElementById("janela-excluir-conta").hidden = false;
+  campo.focus();
+  return new Promise(resolve => {
+    respostaExcluir = valor => {
+      respostaExcluir = null;
+      document.getElementById("janela-excluir-conta").hidden = true;
+      resolve(valor);
+    };
+  });
+}
+
+function conferirNomeParaExcluir() {
+  const u = lerUsuario();
+  const digitado = document.getElementById("excluir-digitado").value;
+  document.getElementById("excluir-sim").disabled = !u || normalizarNome(digitado) !== normalizarNome(u.nome);
+}
+
+function responderExcluir(valor) {
+  if (valor && document.getElementById("excluir-sim").disabled) return;
+  if (respostaExcluir) respostaExcluir(valor);
 }
 
 async function copiarCodigo() {
@@ -5783,6 +5816,7 @@ function voltarDoRanking() {
 // Esc fecha a janela que estiver aberta por cima (a de cima primeiro).
 const FECHAR_COM_ESC = [
   ["janela-pergunta", () => responder(false)],
+  ["janela-excluir-conta", () => responderExcluir(false)],
   ["vez-reacoes", () => window.familia && familia.alternarReacoes(false)],
   ["janela-chat", () => window.familia && familia.fecharChat()],
   ["janela-recuperar", () => fecharRecuperar()],
