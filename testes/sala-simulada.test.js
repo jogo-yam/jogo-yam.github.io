@@ -837,6 +837,24 @@ test("app: a dica marca a quadra no Seco, segura a quadra para buscar o YAM e ma
   assert.equal(d2.tipo, "marcar");
   assert.equal(d2.linha, 15);
   assert.equal(d2.valor, 75);
-  // em sala não aparece
   assert.equal(ana.rodar("dicaDisponivel()"), true);
+});
+
+test("app: a dica só aparece quando pede (Ver dica), vale só para os dados de agora, e também em sala e no desafio", () => {
+  const ana = celular(new Banco(), "uidAna", "Ana");
+  ana.rodar("mesa.valores = [6, 6, 2, 6, 6]; mesa.jogada = 1; mesa.segurados = [false, false, false, false, false]; desenharDados()");
+  assert.equal(ana.rodar("dicaPedida()"), false, "sem pedir, não aparece");
+  ana.rodar("verDica()");
+  assert.equal(ana.rodar("dicaPedida()"), true);
+  assert.equal(ana.rodar("textoDaDica(dicaAgora)"), "Marque 44 no Q na coluna S, sem rolar de novo.");
+  // segurar dados não esconde a dica; dados novos, sim
+  ana.rodar("mesa.segurados = [true, true, false, true, true]; desenharDados()");
+  assert.equal(ana.rodar("dicaPedida()"), true);
+  ana.rodar("mesa.valores = [1, 2, 3, 4, 6]; mesa.jogada = 2; desenharDados()");
+  assert.equal(ana.rodar("dicaPedida()"), false, "rolou de novo: volta o Ver dica");
+  // em sala e no desafio também dá para pedir
+  ana.rodar("familia.ativa = () => true; desafioDaTabela = () => ({ codigo: 'abcdefgh' })");
+  assert.equal(ana.rodar("dicaDisponivel()"), true);
+  ana.rodar("verDica()");
+  assert.equal(ana.rodar("dicaPedida()"), true);
 });

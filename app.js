@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 155;
+const VERSAO = 156;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4028,7 +4028,8 @@ function desistirDoDesafio() {
 }
 
 // ---------- dica de jogada ----------
-// Fora de sala e fora do desafio, a janela dos dados diz o que fazer: segurar
+// Em qualquer partida (sozinho, em sala ou no desafio), quem toca em "Ver dica"
+// na janela dos dados fica sabendo o que fazer com os dados de agora: segurar
 // quais e rolar de novo, ou marcar onde. A conta fica no dica.js: para cada um
 // dos 252 jeitos de os dados caírem, o melhor em cada jogada; o resto da
 // partida entra por uma rede neural que estima quantos pontos a tabela ainda
@@ -4038,8 +4039,19 @@ const ALVO_DA_LINHA = { 9: "a Quadra", 10: "o Full", 11: "a Sequência menor", 1
 
 function dicaDisponivel() {
   try {
-    return !(window.familia && familia.ativa()) && !desafioDaTabela() && mesa.jogada > 0 && !rolandoDados && !partidaCompleta();
+    return mesa.jogada > 0 && !rolandoDados && !partidaCompleta();
   } catch { return false; }
+}
+
+// A dica só aparece quando a pessoa pede, e vale só para os dados de agora:
+// rolou de novo ou marcou, volta o "Ver dica".
+const chaveDaDica = () => `${mesa.valores.join("")}|${mesa.jogada}|${JSON.stringify(state)}`;
+let dicaPedidaPara = "";
+const dicaPedida = () => dicaDisponivel() && dicaPedidaPara === chaveDaDica();
+function verDica() {
+  if (!dicaDisponivel() || rolandoDados) return;
+  dicaPedidaPara = chaveDaDica();
+  desenharDados();
 }
 
 // O plano da vez (o melhor para cada jeito de os dados caírem) só muda com a tabela.
@@ -4094,11 +4106,20 @@ function textoDaDica(d) {
 let dicaAgora = null;
 let dicaCalculadaPara = "";
 
-// A dica aparece sozinha na janela dos dados (no lugar do "o que vale"), fora de
-// sala e de desafio. Só refaz a conta quando os dados ou a tabela mudam.
+// A caixa da dica na janela dos dados: o botão "Ver dica" ou, depois de tocar
+// nele, a dica. Só refaz a conta quando os dados ou a tabela mudam.
 function desenharDica() {
   const caixa = document.getElementById("dados-dica");
-  const para = `${mesa.valores.join("")}|${mesa.jogada}|${JSON.stringify(state)}`;
+  caixa.classList.toggle("fechada", !dicaPedida());
+  if (!dicaPedida()) {
+    const ver = elemento("button", "link", "");
+    ver.innerHTML = `${icone("ajuda")}Ver dica`;
+    ver.onclick = verDica;
+    caixa.replaceChildren(ver);
+    caixa.hidden = false;
+    return;
+  }
+  const para = chaveDaDica();
   if (para !== dicaCalculadaPara) {
     dicaAgora = calcularDica();
     dicaCalculadaPara = para;
@@ -4312,7 +4333,7 @@ function marcarPelosDados(riscar = false) {
   // sem combinação para marcar: a casa sugerida (menor risco para o bônus) fica mais forte
   let sugerida = null;
   const combinacoes = riscar ? [] : combinacoesMarcaveis(mesa.valores);
-  const daDica = dicaDisponivel() && planoDaVez() ? ondeMarcar(planoDaVez()) : null;
+  const daDica = dicaPedida() && planoDaVez() ? ondeMarcar(planoDaVez()) : null; // só se pediu a dica
   if (daDica && (daDica.valor === 0) === riscar && casas[`${daDica.linha}-${daDica.col}`] !== undefined) {
     sugerida = `${daDica.linha}-${daDica.col}`;
   } else if (combinacoes.length) {
@@ -4707,15 +4728,9 @@ function desenharDados(rolando = []) {
   botao.className = fim ? "" : "principal";
   botao.hidden = fim && !marcar.hidden;
 
-  // fora de sala e de desafio, a dica fica no lugar do "o que vale" (a soma continua)
-  const comDica = dicaDisponivel() && !rolando.length;
-  valem.classList.toggle("com-dica", comDica);
-  if (comDica) {
-    valem.textContent = `Soma dos dados: ${mesa.valores.reduce((a, b) => a + b, 0)}`;
-    desenharDica();
-  } else {
-    document.getElementById("dados-dica").hidden = true;
-  }
+  // a dica (ou o botão "Ver dica"), em cima do "o que vale"
+  if (dicaDisponivel() && !rolando.length) desenharDica();
+  else document.getElementById("dados-dica").hidden = true;
 }
 
 // ---------- sem zoom no toque duplo ----------
