@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 150;
+const VERSAO = 151;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2795,7 +2795,9 @@ function listaDeConquistas(partidas) {
   const recorde = maior(p => p.total || 0);
   const vitorias = completas.filter(p => p.sala && p.sala.posicao === 1).length;
   const pessoas = confrontos(partidas).length;
-  const semRiscar = completas.some(p => LINHAS_JOGO.every(l => [0, 1, 2, 3].every(c => Number(p.valores[`${l}-${c}`]) > 0))) ? 1 : 0;
+  // (sem riscar nenhuma das 52 casas é praticamente impossível; jogando pela dica, o normal é riscar umas 20)
+  const riscadasNa = p => LINHAS_JOGO.reduce((s, l) => s + [0, 1, 2, 3].filter(c => Number(p.valores[`${l}-${c}`]) === 0).length, 0);
+  const poucoRisco = completas.some(p => riscadasNa(p) <= 12) ? 1 : 0;
   return [
     ["dado", "Primeira partida", "Termine uma partida", n, 1],
     ["dado", "Viciado em dados", "Termine 10 partidas", n, 10],
@@ -2806,7 +2808,7 @@ function listaDeConquistas(partidas) {
     ["estrela", "YAM em tudo", "YAM nas 4 colunas da mesma partida", maior(yamsNa), 4],
     ["alvo", "Bônus garantido", "Ganhe o bônus de uma coluna", maior(bonusNa), 1],
     ["alvo", "Bônus completo", "Bônus nas 4 colunas da mesma partida", maior(bonusNa), 4],
-    ["alvo", "Sem riscar", "Termine uma partida sem riscar nenhuma casa", semRiscar, 1],
+    ["alvo", "Pouco risco", "Termine uma partida riscando no máximo 12 casas", poucoRisco, 1],
     ["grafico", "700 pontos", "Faça 700 pontos numa partida", recorde, 700],
     ["grafico", "900 pontos", "Faça 900 pontos numa partida", recorde, 900],
     ["grafico", "1.100 pontos", "Faça 1.100 pontos numa partida", recorde, 1100],
