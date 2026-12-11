@@ -1252,13 +1252,16 @@ function escutarAmizades() {
     guardarBloqueados(snap.val() || {});
     amizadesMudaram();
   }, () => { pararBloqueados = null; });
+  escutarDesafios(id);
 }
 
 function pararDeOuvirAmizades() {
   if (pararAmigos) pararAmigos();
   if (pararPedidos) pararPedidos();
   if (pararBloqueados) pararBloqueados();
-  pararAmigos = pararPedidos = pararBloqueados = null;
+  if (pararDesafios) pararDesafios();
+  pararAmigos = pararPedidos = pararBloqueados = pararDesafios = null;
+  desafiosRecebidosAgora = {};
   amigosAgora = null;
   pedidosAgora = {};
   escutarPresencaDosAmigos();
@@ -1376,7 +1379,7 @@ function anotarPedidoFeito(id, nome) {
 
 // Mudou a lista ou chegou um pedido: o número no botão Amigos e a tela, se aberta.
 function amizadesMudaram() {
-  const n = pedidosRecebidos().length;
+  const n = pedidosRecebidos().length + desafiosParaJogar().length;
   document.querySelectorAll(".amigos-contador").forEach(el => { el.textContent = n > 9 ? "9+" : n || ""; });
   if ($("tela-amigos") && !$("tela-amigos").hidden && !carregandoAmigos) desenharAmigos();
   // a lista de convidar, aberta e já carregada: o online de cada um muda na hora
@@ -1609,6 +1612,11 @@ async function excluirConta() {
     for (const k of await filhos(`amigos/${id}`)) { apagar[`amigos/${id}/${k}`] = null; apagar[`amigos/${k}/${id}`] = null; }
     for (const k of await filhos(`pedidosAmizade/${id}`)) apagar[`pedidosAmizade/${id}/${k}`] = null;
     for (const [k] of pedidosFeitos()) apagar[`pedidosAmizade/${k}/${id}`] = null;
+    for (const k of await filhos(`desafiosRecebidos/${id}`)) apagar[`desafiosRecebidos/${id}/${k}`] = null;
+    for (const [codigo, d] of Object.entries(meusDesafios())) {
+      if (d.meu && d.deId === id) apagar[`desafios/${codigo}`] = null;
+      else if (d.jogado) apagar[`desafios/${codigo}/resultados/${id}`] = null;
+    }
     for (const nome of ["convites", "avisos", "presenca", "bloqueados"]) {
       for (const k of await filhos(`${nome}/${id}`)) apagar[`${nome}/${id}/${k}`] = null;
     }
@@ -1618,7 +1626,7 @@ async function excluirConta() {
   pararDeOuvirAmizades();
   try {
     localStorage.setItem(CHAVE_SEM_CONTA, u.chave);
-    for (const chave of [CHAVE_PEDIDOS_FEITOS, CHAVE_PEDIDOS_VISTOS, CHAVE_BLOQUEADOS]) localStorage.removeItem(chave);
+    for (const chave of [CHAVE_PEDIDOS_FEITOS, CHAVE_PEDIDOS_VISTOS, CHAVE_BLOQUEADOS, CHAVE_DESAFIOS, CHAVE_DESAFIOS_VISTOS]) localStorage.removeItem(chave);
   } catch {}
   bloqueadosAgora = {};
   guardarUsuario(null);
@@ -1779,8 +1787,9 @@ function desenharAmigos(mensagem = "") {
   status.textContent = mensagem;
   const mostrar = !mensagem && !carregandoAmigos;
   $("amigos-adicionar").hidden = !lerUsuario() || (!!mensagem && !carregandoAmigos);
-  for (const id of ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes", "amigos-bloqueados"]) $(id).hidden = !mostrar;
+  for (const id of ["amigos-pedidos", "amigos-desafios", "amigos-meus", "amigos-esperando", "amigos-sugestoes", "amigos-bloqueados"]) $(id).hidden = !mostrar;
   if (!mostrar) return;
+  desenharDesafios();
   const porId = (nomesAtuais && nomesAtuais.porId) || {};
   const nomeDaPessoa = (id, reserva = "") => nomesDosAmigos[id] || porId[id] || reserva;
 
@@ -1811,6 +1820,14 @@ function desenharAmigos(mensagem = "") {
   const online = amigos.filter(a => a.presenca && a.presenca.on).length;
   for (const a of amigos) {
     const li = linhaDePessoa(identidadeReal(a.id), a.nome, "", a.presenca);
+    // tocar no amigo abre o perfil (recorde, placar de vocês e desafiar)
+    const quem = li.firstElementChild;
+    quem.classList.add("tocavel");
+    quem.setAttribute("role", "button");
+    quem.tabIndex = 0;
+    quem.setAttribute("aria-label", `Ver o perfil de ${a.nome}`);
+    quem.onclick = () => abrirPerfil(a.id, a.nome);
+    quem.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirPerfil(a.id, a.nome); } };
     li.appendChild(botaoDePessoa("Desfazer", "link", async () => {
       if (!await confirmar(`Desfazer a amizade com ${a.nome}?`,
         "Vocês saem do ranking um do outro e não podem mais se convidar para a sala.", "Desfazer", true)) return;
@@ -3592,6 +3609,294 @@ async function lerNomesDaSala(codigo) {
   return nomesSemMim(jogadoresDe({ jogadores: snap.val() || {} }));
 }
 
+// ---------- desafio com os mesmos dados ----------
+// Um joga quando puder, o outro depois: as rolagens saem da mesma semente
+// (faceDoDesafio, no app.js), então quem segura os mesmos dados vê as mesmas
+// faces. desafios/<codigo> = { de, nome, semente, em, para: { <id>: true },
+// resultados: { <id>: { nome, total, em, desistiu? } } }; quem foi desafiado
+// recebe desafiosRecebidos/<id>/<codigo> = { deId, nome, em }.
+// Neste aparelho: yam-desafios = { <codigo>: { semente, deId, nomeDe, contra: [{ id, nome }], meu, em,
+//   jogado?, resultado?: { total, desistiu }, enviado? } }.
+const CHAVE_DESAFIOS = "yam-desafios";
+const CHAVE_DESAFIOS_VISTOS = "yam-desafios-vistos";
+const PRAZO_DESAFIO = 30 * 24 * 60 * 60 * 1000;
+let desafiosRecebidosAgora = {};
+let pararDesafios = null;
+let desafioNaTela = false;
+const resultadosDosDesafios = {}; // codigo -> { <id>: resultado } (lido do banco)
+
+const meusDesafios = () => lerJsonCedo(CHAVE_DESAFIOS);
+function guardarDesafio(codigo, dados) {
+  const todos = meusDesafios();
+  todos[codigo] = { ...(todos[codigo] || {}), ...dados };
+  try { localStorage.setItem(CHAVE_DESAFIOS, JSON.stringify(todos)); } catch {}
+  return todos[codigo];
+}
+function esquecerDesafio(codigo) {
+  const todos = meusDesafios();
+  delete todos[codigo];
+  try { localStorage.setItem(CHAVE_DESAFIOS, JSON.stringify(todos)); } catch {}
+}
+
+function novoCodigoDeDesafio() {
+  const letras = "abcdefghijkmnpqrstuvwxyz23456789"; // 32: cada byte cai certinho
+  return [...crypto.getRandomValues(new Uint8Array(8))].map(b => letras[b % 32]).join("");
+}
+
+// Desafia amigos: grava o desafio e começa a partida (os dados vêm da semente).
+async function criarDesafio(pessoas) {
+  pessoas = (pessoas || []).filter(p => p && p.id);
+  if (!pessoas.length) throw new Error("Escolha quem desafiar.");
+  const u = await prepararAmizade();
+  if (!await prepararParaDesafio()) return null; // (a partida de agora vai para o histórico)
+  const semente = crypto.getRandomValues(new Uint32Array(1))[0];
+  const codigo = novoCodigoDeDesafio();
+  const mudancas = {
+    [`desafios/${codigo}`]: { de: u.id, nome: u.nome, semente, em: serverTimestamp(),
+      para: Object.fromEntries(pessoas.map(p => [identidadeReal(p.id), true])) }
+  };
+  for (const p of pessoas) mudancas[`desafiosRecebidos/${identidadeReal(p.id)}/${codigo}`] = { deId: u.id, nome: u.nome, em: serverTimestamp() };
+  await comLimite(update(ref(db), mudancas));
+  const contra = pessoas.map(p => ({ id: identidadeReal(p.id), nome: p.nome || "" }));
+  guardarDesafio(codigo, { semente, deId: u.id, nomeDe: u.nome, contra, meu: true, em: Date.now() });
+  iniciarDesafio({ codigo, semente, contra: contra.map(p => p.nome) });
+  return codigo;
+}
+
+// Aceita um desafio que chegou: confere que ainda não jogou e começa.
+async function jogarDesafio(codigo) {
+  const u = await prepararAmizade();
+  const d = (await comLimite(lerDoBanco(`desafios/${codigo}`))).val();
+  if (!d || typeof d.semente !== "number") {
+    await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
+    throw new Error("Esse desafio não existe mais.");
+  }
+  const local = meusDesafios()[codigo];
+  if ((d.resultados && d.resultados[u.id]) || (local && local.jogado)) {
+    await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
+    throw new Error("Você já jogou esse desafio.");
+  }
+  const nomeDe = nomesDosAmigos[d.de] || d.nome || "";
+  if (!await prepararParaDesafio()) return false;
+  guardarDesafio(codigo, { semente: d.semente, deId: d.de, nomeDe, contra: [{ id: d.de, nome: nomeDe }], meu: false,
+    em: typeof d.em === "number" ? d.em : Date.now() });
+  iniciarDesafio({ codigo, semente: d.semente, contra: [nomeDe] });
+  guardarDesafio(codigo, { jogado: true });
+  delete desafiosRecebidosAgora[codigo];
+  await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
+  amizadesMudaram();
+  return true;
+}
+
+// A partida do desafio acabou (ou a pessoa desistiu): o resultado vai para o
+// banco (sem internet, fica guardado e vai depois).
+async function resultadoDoDesafio(codigo, total, desistiu = false) {
+  if (!meusDesafios()[codigo]) return;
+  guardarDesafio(codigo, { jogado: true, resultado: { total, desistiu }, enviado: false });
+  await enviarResultadosDosDesafios();
+}
+
+async function enviarResultadosDosDesafios() {
+  const u = lerUsuario();
+  if (!u || !u.id || !auth.currentUser) return;
+  for (const [codigo, d] of Object.entries(meusDesafios())) {
+    if (!d.resultado || d.enviado) continue;
+    try {
+      const r = { nome: u.nome, total: Math.max(0, Math.min(1948, Math.round(d.resultado.total) || 0)), em: serverTimestamp(),
+        ...(d.resultado.desistiu ? { desistiu: true } : {}) };
+      await comLimite(set(ref(db, `desafios/${codigo}/resultados/${u.id}`), r), 8000);
+      guardarDesafio(codigo, { enviado: true });
+    } catch (e) {
+      // já tinha resultado (outro aparelho) ou o desafio acabou: não insiste
+      if (e && /permission/i.test(String(e.code || e.message))) guardarDesafio(codigo, { enviado: true });
+    }
+  }
+}
+
+// Os resultados de um desafio (lidos do banco; guardados para desenhar).
+async function lerResultadosDoDesafio(codigo) {
+  try {
+    const d = (await comLimite(lerDoBanco(`desafios/${codigo}`), 8000)).val();
+    if (!d) { resultadosDosDesafios[codigo] = null; return null; }
+    resultadosDosDesafios[codigo] = d.resultados || {};
+    return resultadosDosDesafios[codigo];
+  } catch { return resultadosDosDesafios[codigo]; }
+}
+
+// Como está o desafio, do meu lado: [{ nome, total|null, desistiu, eu }]
+function placarDoDesafio(codigo) {
+  const d = meusDesafios()[codigo];
+  if (!d) return [];
+  const eu = minhaIdentidade();
+  const resultados = resultadosDosDesafios[codigo] || {};
+  const pessoas = d.meu ? d.contra : [{ id: d.deId, nome: d.nomeDe }, ...(d.contra || []).filter(p => p.id !== d.deId)];
+  const linhas = [{ nome: "Você", eu: true,
+    total: d.resultado ? d.resultado.total : (resultados[eu] ? resultados[eu].total : null),
+    desistiu: !!((d.resultado && d.resultado.desistiu) || (resultados[eu] && resultados[eu].desistiu)) }];
+  for (const p of pessoas) {
+    const r = resultados[p.id];
+    linhas.push({ nome: nomesDosAmigos[p.id] || p.nome || "Alguém", id: p.id, total: r ? r.total : null, desistiu: !!(r && r.desistiu) });
+  }
+  return linhas;
+}
+
+// "Você 812 × 760 Bia" (ou quem ainda não jogou)
+function textoDoDesafio(codigo) {
+  const [eu, ...outros] = placarDoDesafio(codigo);
+  if (!eu) return "";
+  const partes = outros.map(o => o.total === null ? `${o.nome} ainda não jogou`
+    : eu.total === null ? `${o.nome} fez ${o.total}`
+    : `${eu.total} × ${o.total} ${o.nome}${o.desistiu ? " (desistiu)" : ""}`);
+  return partes.join(" · ");
+}
+
+// Pedido de desafio que chegou: pergunta uma vez (como o pedido de amizade).
+const desafiosVistos = () => lerJsonCedo(CHAVE_DESAFIOS_VISTOS);
+function desafiosParaJogar() {
+  const meus = meusDesafios();
+  return Object.entries(desafiosRecebidosAgora)
+    .filter(([codigo, d]) => d && typeof d.deId === "string" && !ehBloqueado(d.deId) && !(meus[codigo] && meus[codigo].jogado))
+    .filter(([, d]) => !(typeof d.em === "number" && Date.now() - d.em > PRAZO_DESAFIO))
+    .sort((a, b) => (b[1].em || 0) - (a[1].em || 0));
+}
+
+async function mostrarDesafioRecebido() {
+  if (desafioNaTela) return;
+  const vistos = desafiosVistos();
+  const novo = desafiosParaJogar().find(([codigo]) => !vistos[codigo]);
+  if (!novo) return;
+  if (document.querySelector(".janela:not([hidden]), .boas-vindas:not([hidden])")) { setTimeout(mostrarDesafioRecebido, 4000); return; }
+  const [codigo, d] = novo;
+  desafioNaTela = true;
+  try {
+    const resposta = await perguntar({
+      titulo: `${d.nome} te desafiou`,
+      texto: "Uma partida com os mesmos dados: quem fizer mais pontos ganha. Dá para jogar agora ou quando quiser, em Amigos.",
+      sim: "Jogar agora", nao: "Depois"
+    });
+    if (resposta === false && !$("janela-pergunta").hidden) { setTimeout(mostrarDesafioRecebido, 4000); return; }
+    try { localStorage.setItem(CHAVE_DESAFIOS_VISTOS, JSON.stringify({ ...desafiosVistos(), [codigo]: true })); } catch {}
+    if (resposta === true) await jogarDesafio(codigo);
+  } catch (e) {
+    avisar(mensagemDeErro(e), "Não deu para jogar o desafio");
+  } finally {
+    desafioNaTela = false;
+  }
+}
+
+function escutarDesafios(id) {
+  if (pararDesafios) pararDesafios();
+  pararDesafios = null;
+  desafiosRecebidosAgora = {};
+  if (!id) return;
+  pararDesafios = onValue(ref(db, `desafiosRecebidos/${id}`), snap => {
+    desafiosRecebidosAgora = snap.val() || {};
+    amizadesMudaram();
+    mostrarDesafioRecebido();
+  }, () => { pararDesafios = null; });
+  enviarResultadosDosDesafios();
+  limparDesafiosVelhos(id);
+}
+
+// Desafio com mais de 30 dias sai: o meu, do banco; o dos outros, só daqui.
+function limparDesafiosVelhos(id) {
+  for (const [codigo, d] of Object.entries(meusDesafios())) {
+    if (!(typeof d.em === "number" && Date.now() - d.em > PRAZO_DESAFIO)) continue;
+    if (d.meu && d.deId === id) remove(ref(db, `desafios/${codigo}`)).catch(() => {});
+    if (!d.resultado || d.enviado) esquecerDesafio(codigo);
+  }
+  for (const [codigo, d] of Object.entries(desafiosRecebidosAgora)) {
+    if (d && typeof d.em === "number" && Date.now() - d.em > PRAZO_DESAFIO) remove(ref(db, `desafiosRecebidos/${id}/${codigo}`)).catch(() => {});
+  }
+}
+
+// Os desafios na tela de Amigos: os que chegaram (para jogar) e os de antes.
+function desenharDesafios() {
+  const caixa = $("amigos-desafios");
+  if (!caixa) return;
+  const lista = $("lista-desafios");
+  lista.innerHTML = "";
+  for (const [codigo, d] of desafiosParaJogar()) {
+    const li = linhaDePessoa(d.deId, nomesDosAmigos[d.deId] || d.nome, "te desafiou");
+    li.appendChild(botaoDePessoa("Jogar", "principal", () => jogarDesafio(codigo), `Jogar o desafio de ${d.nome}`));
+    lista.appendChild(li);
+  }
+  const antigos = Object.entries(meusDesafios())
+    .filter(([, d]) => d.meu || d.jogado)
+    .sort((a, b) => (b[1].em || 0) - (a[1].em || 0))
+    .slice(0, 8);
+  for (const [codigo, d] of antigos) {
+    const outro = d.meu ? (d.contra || [])[0] : { id: d.deId, nome: d.nomeDe };
+    if (!outro) continue;
+    const nomes = d.meu ? (d.contra || []).map(p => nomesDosAmigos[p.id] || p.nome).join(", ") : (nomesDosAmigos[d.deId] || d.nomeDe);
+    const texto = !d.resultado && !(resultadosDosDesafios[codigo] || {})[minhaIdentidade()] ? "você ainda não terminou" : textoDoDesafio(codigo);
+    const li = linhaDePessoa(outro.id, `${d.meu ? "Você desafiou" : "Desafio de"} ${nomes}`, texto);
+    li.classList.add("desafio-feito");
+    lista.appendChild(li);
+    if (!(codigo in resultadosDosDesafios)) {
+      resultadosDosDesafios[codigo] = undefined;
+      lerResultadosDoDesafio(codigo).then(() => { if (!$("tela-amigos").hidden) desenharAmigos(); });
+    }
+  }
+  caixa.hidden = !lista.childElementCount;
+}
+
+// ---------- perfil do amigo ----------
+// Toque no amigo: recorde, melhor do mês, o placar de vocês dois (das partidas
+// em sala deste aparelho), os desafios, e o botão de desafiar.
+async function abrirPerfil(id, nome) {
+  id = identidadeReal(id);
+  const janela = $("janela-perfil");
+  if (!janela) return;
+  nome = nomesDosAmigos[id] || nome || "Alguém";
+  const foto = $("perfil-foto");
+  foto.replaceChildren(comPontinho(avatar(nome, null, "avatar avatar-grande", id), !!(presencaDoAmigo(id) || {}).on));
+  $("perfil-nome").textContent = nome;
+  const presenca = presencaDoAmigo(id);
+  $("perfil-presenca").textContent = presenca ? presenca.texto : "";
+  $("perfil-presenca").className = presenca && presenca.on ? "presenca on" : "presenca";
+  const c = confrontos(historico).find(x => x.id && identidadeReal(x.id) === id);
+  const desafios = Object.keys(meusDesafios()).map(placarDoDesafio)
+    .map(linhas => [linhas[0], linhas.find(l => l.id && identidadeReal(l.id) === id)])
+    .filter(([eu, ele]) => eu && ele && eu.total !== null && ele.total !== null);
+  const ganhei = desafios.filter(([eu, ele]) => eu.total > ele.total).length;
+  const perdi = desafios.filter(([eu, ele]) => eu.total < ele.total).length;
+  const numeros = $("perfil-numeros");
+  numeros.replaceChildren();
+  const item = (rotulo, valor, detalhe = "") => {
+    const li = elemento("li", "");
+    li.append(elemento("strong", "", valor), elemento("span", "", rotulo));
+    if (detalhe) li.append(elemento("small", "", detalhe));
+    numeros.appendChild(li);
+  };
+  item("Recorde", "…");
+  item("Melhor do mês", "…");
+  item("Em sala com você", c ? `${c.vitorias} × ${c.derrotas}` : "—",
+    c ? `${c.partidas} ${c.partidas === 1 ? "partida" : "partidas"}${c.empates ? `, ${c.empates} ${c.empates === 1 ? "empate" : "empates"}` : ""}` : "ainda não jogaram");
+  item("Desafios", desafios.length ? `${ganhei} × ${perdi}` : "—", desafios.length ? "você × " + nome : "nenhum terminado");
+  $("perfil-desafiar").onclick = async () => {
+    fecharPerfil();
+    try { await criarDesafio([{ id, nome }]); } catch (e) { avisar(mensagemDeErro(e), "Não deu para desafiar"); }
+  };
+  $("perfil-mais").onclick = () => { fecharPerfil(); opcoesDaPessoa(id, nome); };
+  janela.hidden = false;
+  // o recorde vem do ranking (pela chave do nome de usuário)
+  try {
+    const ident = (await comLimite(lerDoBanco(`identidades/${id}`), 8000)).val();
+    const r = ident && typeof ident.chave === "string" ? (await comLimite(lerDoBanco(`ranking/${ident.chave}`), 8000)).val() : null;
+    const [recorde, mes] = numeros.querySelectorAll("li strong");
+    const mesAtual = new Date().toISOString().slice(0, 7);
+    recorde.textContent = r && r.soSala === true && typeof r.total === "number" ? String(r.total) : "—";
+    mes.textContent = r && r.mes === mesAtual && typeof r.totalMes === "number" ? String(r.totalMes) : "—";
+  } catch {
+    numeros.querySelectorAll("li strong").forEach(s => { if (s.textContent === "…") s.textContent = "—"; });
+  }
+}
+
+function fecharPerfil() {
+  if ($("janela-perfil")) $("janela-perfil").hidden = true;
+}
+
 window.familia = {
   abrir, corDaMesaMudou, fotoMudou, fecharJanela, acaoJanela, sair, confirmarSair, sairPerguntando, compartilharCodigo,
   aoTerminar, fecharEspera, fecharPodio, jogarDeNovo, limparSalasAntigas, sincronizar, registrarResultado,
@@ -3600,6 +3905,7 @@ window.familia = {
   abrirChat, fecharChat, enviarMensagem, comecarPartida, voltarParaSala, continuarSemQuemFalta,
   rodadasQueFaltam, abrirConvites, fecharConvites, filtrarConvites, nomesDaSala, lerNomesDaSala,
   abrirAmigos, adicionarAmigo, amizadesMudaram, convidarOnline, excluirConta, opcoesDaPessoa,
+  criarDesafio, jogarDesafio, resultadoDoDesafio, lerResultadosDoDesafio, textoDoDesafio, abrirPerfil, fecharPerfil,
   jogadoresNaSala: () => (partida ? jogadoresDe(partida).filter(j => !dispensadosDe(partida)[j.uid]).length : 0),
   soDadosDoApp: () => !!(sessao && partida && !partida.revelada && !partida.encerrada && soDadosDaSala()),
   ativa: () => !!sessao,

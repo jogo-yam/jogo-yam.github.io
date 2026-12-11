@@ -4253,3 +4253,64 @@ button.mais-pessoa {
 }
 .convidar-vazio { margin: 4px 0 14px; }
 #convidar-codigo { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+
+/* desafio com os mesmos dados: a faixa em cima da tabela e o resultado no fim */
+.faixa-desafio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 700px;
+  margin: 0 auto 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--acento) 14%, transparent);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.faixa-desafio .icone { flex: none; color: var(--acento); }
+.fim-desafio { margin: 4px 0 0; font-weight: 700; }
+li.desafio-feito .nome-sala { white-space: normal; }
+
+/* dica de jogada (janela dos dados) */
+.dados-dica {
+  margin: -6px 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--acento) 12%, transparent);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.dados-dica button.link { display: block; margin: 6px auto 0; padding: 4px 8px; font-weight: 700; }
+.links-dados button .icone { margin-right: 4px; }
+
+/* perfil do amigo */
+.nome-amigo, .lista-amigos li > span.tocavel { min-width: 0; }
+.lista-amigos li > span.tocavel { cursor: pointer; border-radius: 8px; }
+.lista-amigos li > span.tocavel:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.perfil-foto { display: flex; justify-content: center; margin-bottom: 6px; }
+.perfil-foto .avatar { width: 64px; height: 64px; margin: 0; font-size: 28px; }
+.caixa-perfil h2 { margin-bottom: 0; }
+.caixa-perfil .presenca { margin: 2px 0 12px; font-size: 13px; font-weight: 600; color: var(--texto-suave); }
+.caixa-perfil .presenca.on { color: var(--acento); }
+.perfil-numeros {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.perfil-numeros li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--texto) 6%, transparent);
+}
+.perfil-numeros strong { font-size: 22px; line-height: 1.2; }
+.perfil-numeros span { font-size: 12px; font-weight: 700; color: var(--texto-suave); }
+.perfil-numeros small { font-size: 11px; color: var(--texto-suave); }
+.perfil-dica { margin: 0 0 12px; font-size: 13px; }
+.caixa-perfil .fim-acoes button.mais-pessoa { flex: 0 0 auto; }

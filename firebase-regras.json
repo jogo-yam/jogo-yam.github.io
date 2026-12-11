@@ -109,6 +109,45 @@
         }
       }
     },
+    "desafios": {
+      "$codigo": {
+        ".read": "auth != null",
+        ".write": "auth != null && $codigo.matches(/^[a-z0-9]{8}$/) && (newData.exists() ? (!data.exists() && newData.child('de').isString() && (root.child('identidades').child(newData.child('de').val()).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child(newData.child('de').val()).child('chave').val()).child('dono').val() === auth.uid)) : ((root.child('identidades').child(data.child('de').val()).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child(data.child('de').val()).child('chave').val()).child('dono').val() === auth.uid) || (data.child('em').isNumber() && data.child('em').val() < now - 2592000000)))",
+        ".validate": "newData.hasChildren(['de', 'nome', 'semente', 'em', 'para'])",
+        "de": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "nome": { ".validate": "newData.isString() && newData.val() === root.child('identidades').child(newData.parent().child('de').val()).child('nome').val()" },
+        "semente": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4294967295" },
+        "em": { ".validate": "newData.val() === now" },
+        "para": {
+          "$id": { ".validate": "newData.val() === true && $id !== newData.parent().parent().child('de').val() && root.child('amigos').child(newData.parent().parent().child('de').val()).child($id).val() === true" }
+        },
+        "resultados": {
+          "$id": {
+            ".write": "auth != null && (!newData.exists() || !data.exists()) && (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['nome', 'total', 'em']) && (root.child('desafios').child($codigo).child('de').val() === $id || root.child('desafios').child($codigo).child('para').child($id).val() === true)",
+            "nome": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+            "total": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1948" },
+            "desistiu": { ".validate": "newData.isBoolean()" },
+            "em": { ".validate": "newData.val() === now" },
+            "$outro": { ".validate": false }
+          }
+        },
+        "$outro": { ".validate": false }
+      }
+    },
+    "desafiosRecebidos": {
+      "$id": {
+        ".read": "auth != null && (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)",
+        "$codigo": {
+          ".write": "auth != null && (newData.exists() ? (newData.child('deId').isString() && (root.child('identidades').child(newData.child('deId').val()).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child(newData.child('deId').val()).child('chave').val()).child('dono').val() === auth.uid) && newData.parent().parent().parent().child('desafios').child($codigo).child('para').child($id).val() === true && newData.parent().parent().parent().child('desafios').child($codigo).child('de').val() === newData.child('deId').val() && root.child('bloqueados').child($id).child(newData.child('deId').val()).val() !== true) : ((root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid) || (root.child('identidades').child(data.child('deId').val()).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child(data.child('deId').val()).child('chave').val()).child('dono').val() === auth.uid)))",
+          ".validate": "newData.hasChildren(['deId', 'nome', 'em'])",
+          "deId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "nome": { ".validate": "newData.isString() && newData.val() === root.child('identidades').child(newData.parent().child('deId').val()).child('nome').val()" },
+          "em": { ".validate": "newData.val() === now" },
+          "$outro": { ".validate": false }
+        }
+      }
+    },
     "presenca": {
       "$id": {
         ".read": "auth != null",

@@ -338,3 +338,32 @@ test("regras: presença parada há mais de 30 dias, qualquer um com login apaga 
   assert.equal(await apagar("uidServidor", "presenca/jpa/velho"), "ok");
   assert.equal(await apagar("uidServidor", "presenca/jpa/novo"), "negado");
 });
+
+test("regras: desafio — só o dono cria, para amigos; cada um grava o próprio resultado uma vez", { skip: pular }, async () => {
+  await gravar("admin", "usuarios/ra", { dono: "uidRa", segredo: "8".repeat(64), nome: "Ra", id: "jra" });
+  await gravar("admin", "identidades/jra", { nome: "Ra", chave: "ra" });
+  await gravar("admin", "usuarios/sa", { dono: "uidSa", segredo: "9".repeat(64), nome: "Sa", id: "jsa" });
+  await gravar("admin", "identidades/jsa", { nome: "Sa", chave: "sa" });
+  await gravar("admin", "identidades/jte", { nome: "Te", chave: "te" });
+  await gravar("admin", "amigos/jra/jsa", true);
+  const em = { ".sv": "timestamp" };
+  const desafio = { de: "jra", nome: "Ra", semente: 123456, em, para: { jsa: true } };
+  const recebido = { deId: "jra", nome: "Ra", em };
+  assert.equal(await mudar("uidSa", "", { "desafios/abcd2345": desafio }), "negado", "em nome de outro");
+  assert.equal(await mudar("uidRa", "", { "desafios/abcd2345": { ...desafio, para: { jte: true } } }), "negado", "só para amigos");
+  assert.equal(await mudar("uidRa", "", { "desafios/ABCD": desafio }), "negado", "código fora do jeito");
+  assert.equal(await mudar("uidRa", "", { "desafios/abcd2345": desafio, "desafiosRecebidos/jsa/abcd2345": recebido }), "ok");
+  assert.equal(await mudar("uidRa", "", { "desafios/abcd2345": desafio }), "negado", "não troca a semente depois");
+  assert.equal(await gravar("uidRa", "desafiosRecebidos/jte/abcd2345", recebido), "negado", "só a quem foi desafiado");
+  assert.equal(await ler("uidSa", "desafiosRecebidos/jsa/abcd2345/deId"), "jra");
+  assert.equal(await ler("uidRa", "desafiosRecebidos/jsa"), "negado", "a lista é só de quem recebeu");
+  const resultado = { nome: "Sa", total: 700, em };
+  assert.equal(await gravar("uidRa", "desafios/abcd2345/resultados/jsa", resultado), "negado", "o resultado é de cada um");
+  assert.equal(await gravar("uidSa", "desafios/abcd2345/resultados/jsa", { ...resultado, total: 5000 }), "negado");
+  assert.equal(await gravar("uidSa", "desafios/abcd2345/resultados/jsa", resultado), "ok");
+  assert.equal(await gravar("uidSa", "desafios/abcd2345/resultados/jsa", { ...resultado, total: 900 }), "negado", "uma vez só");
+  assert.equal(await gravar("uidRa", "desafios/abcd2345/resultados/jra", { nome: "Ra", total: 650, em }), "ok");
+  assert.equal(await apagar("uidSa", "desafiosRecebidos/jsa/abcd2345"), "ok");
+  assert.equal(await apagar("uidSa", "desafios/abcd2345"), "negado", "só quem criou apaga");
+  assert.equal(await apagar("uidRa", "desafios/abcd2345"), "ok");
+});

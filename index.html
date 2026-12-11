@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=148">
+  <link rel="manifest" href="manifest.json?v=149">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=148">
+  <link rel="stylesheet" href="style.css?v=149">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -157,6 +157,8 @@
   </div>
   <!-- em sala: código, quem terminou, sair (fora de sala fica escondida) -->
   <div id="familia-barra" class="familia-barra" hidden></div>
+  <!-- desafio com os mesmos dados (fora dele fica escondida) -->
+  <p id="faixa-desafio" class="faixa-desafio" hidden></p>
 
   <!-- sala "cada um na sua vez": de quem é a vez, os dados dela e a última jogada -->
   <div id="barra-vez" class="barra-vez" role="status" hidden>
@@ -341,7 +343,7 @@
     <h1>Amigos</h1>
   </div>
   <div class="amigos">
-    <p class="dica amigos-dica">Amigos podem convidar um ao outro para jogar em sala e aparecem no ranking um do outro.</p>
+    <p class="dica amigos-dica">Amigos podem convidar um ao outro para jogar em sala, aparecem no ranking um do outro e podem se desafiar: toque no amigo.</p>
     <p id="amigos-eu" class="amigos-eu" hidden>Seu nome de usuário: <strong id="amigos-meu-nome"></strong>. Passe para quem quiser te adicionar.</p>
     <form id="amigos-adicionar" class="adicionar-amigo" onsubmit="event.preventDefault(); familia.adicionarAmigo()" hidden>
       <input id="amigo-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="send"
@@ -353,6 +355,10 @@
     <div id="amigos-pedidos" class="bloco" hidden>
       <h2>Pedidos de amizade</h2>
       <ul id="lista-pedidos" class="convidar-lista lista-amigos"></ul>
+    </div>
+    <div id="amigos-desafios" class="bloco" hidden>
+      <h2>Desafios</h2>
+      <ul id="lista-desafios" class="convidar-lista lista-amigos"></ul>
     </div>
     <div id="amigos-meus" class="bloco" hidden>
       <h2 id="amigos-titulo-lista">Seus amigos</h2>
@@ -715,6 +721,7 @@
     <p class="fim-total"><span id="fim-total">0</span> pontos</p>
     <p id="fim-recorde" class="fim-recorde"></p>
     <p id="fim-colunas" class="fim-colunas"></p>
+    <p id="fim-desafio" class="fim-desafio" hidden></p>
     <p class="fim-salva">A partida foi salva no histórico.</p>
     <div class="fim-acoes">
       <button class="principal" onclick="comecarNovaPartida()">Nova partida</button>
@@ -742,11 +749,13 @@
     <p id="dados-status" class="dica"></p>
     <div id="dados-mesa" class="dados-mesa"></div>
     <p id="dados-valem" class="dados-valem"></p>
+    <p id="dados-dica" class="dados-dica" role="status" hidden></p>
     <div class="fim-acoes">
       <button id="dados-rolar" class="principal" onclick="rolarDados()"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>Rolar</button>
       <button id="dados-marcar" onclick="marcarPelosDados()" hidden><svg class="icone" aria-hidden="true"><use href="#i-lapis"/></svg>Marcar</button>
     </div>
     <div class="links-dados">
+      <button id="dados-botao-dica" class="link" onclick="mostrarDica()" hidden><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg>Dica</button>
       <button class="link" onclick="fecharDados()">Fechar</button>
     </div>
   </div>
@@ -820,20 +829,20 @@
   <div class="janela-caixa caixa-novidades" role="dialog" aria-modal="true" aria-labelledby="novidades-titulo">
     <h2 id="novidades-titulo">Novidades no YAM</h2>
     <ul class="lista-novidades">
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-estrela"/></svg></span>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg></span>
+        <span><strong>Desafio com os mesmos dados</strong>Em Amigos, toque num amigo e em Desafiar: cada um joga quando puder, com as mesmas rolagens, e no fim vocês comparam.</span></li>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-pessoa"/></svg></span>
+        <span><strong>Perfil do amigo</strong>Tocando no amigo: o recorde, o melhor do mês, o placar de vocês dois em sala e nos desafios.</span></li>
+      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg></span>
+        <span><strong>Dica de jogada</strong>Na janela dos dados, fora de sala: o botão Dica diz quais dados segurar ou onde marcar.</span></li>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-estrela"/></svg></span>
         <span><strong>Conquistas</strong>Em Estatísticas: 16 conquistas, como o primeiro YAM e o bônus nas 4 colunas, com quanto falta para cada uma.</span></li>
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-grafico"/></svg></span>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-grafico"/></svg></span>
         <span><strong>Média por casa</strong>Também em Estatísticas: quanto você faz em média em cada casa e quantas vezes risca cada uma.</span></li>
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-repetir"/></svg></span>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-repetir"/></svg></span>
         <span><strong>Revanche com a turma</strong>No Jogar de novo, os amigos que jogaram recebem convite. Na lista de convidar, chame todos os online de uma vez.</span></li>
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-cadeado"/></svg></span>
+      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-cadeado"/></svg></span>
         <span><strong>Bloquear, denunciar e excluir a conta</strong>No ⋯ ao lado de cada amigo ou tocando numa mensagem do chat. A conta se exclui em Mais.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg></span>
-        <span><strong>Amigos</strong>Em Mais → Amigos: adicione pelo nome de usuário ou entre quem já jogou com você. Quem está online aparece com o pontinho verde.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg></span>
-        <span><strong>Ranking e convites só com amigos</strong>O ranking mostra você e os seus amigos, e só eles podem te convidar para uma sala.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ampulheta"/></svg></span>
-        <span><strong>Chegou atrasado?</strong>Numa partida com vez que já começou, escolha jogar as rodadas que perdeu na hora ou no final.</span></li>
     </ul>
     <button class="principal largo" onclick="fecharNovidades()">Entendi</button>
   </div>
@@ -899,6 +908,22 @@
   </div>
 </div>
 
+<!-- Perfil do amigo: tocando no nome, em Amigos -->
+<div id="janela-perfil" class="janela" hidden onclick="if (event.target === this) familia.fecharPerfil()">
+  <div class="janela-caixa caixa-perfil" role="dialog" aria-modal="true" aria-labelledby="perfil-nome">
+    <div id="perfil-foto" class="perfil-foto"></div>
+    <h2 id="perfil-nome"></h2>
+    <p id="perfil-presenca" class="presenca"></p>
+    <ul id="perfil-numeros" class="perfil-numeros"></ul>
+    <p class="dica perfil-dica">Desafio: cada um joga quando puder, com os mesmos dados. Quem fizer mais pontos ganha.</p>
+    <div class="fim-acoes">
+      <button id="perfil-desafiar" class="principal"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>Desafiar</button>
+      <button id="perfil-mais" class="mais-pessoa" aria-label="Bloquear ou denunciar">⋯</button>
+    </div>
+    <button class="link" onclick="familia.fecharPerfil()">Fechar</button>
+  </div>
+</div>
+
 <div id="janela-pergunta" class="janela" hidden>
   <div class="janela-caixa" role="alertdialog" aria-modal="true" aria-labelledby="pergunta-titulo">
     <h2 id="pergunta-titulo"></h2>
@@ -911,7 +936,7 @@
   </div>
 </div>
 
-<script src="app.js?v=148"></script>
+<script src="app.js?v=149"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -925,7 +950,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=148"></script>
+<script type="module" src="familia.js?v=149"></script>
 
 <!-- Service Worker -->
 <script>

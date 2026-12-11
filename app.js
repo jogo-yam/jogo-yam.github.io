@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 148;
+const VERSAO = 149;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -868,14 +868,17 @@ function salvarPartidaAtual() {
   const sala = !partidaCompleta() && salaDaTabela();
   const comQuem = sala && window.familia && familia.nomesDaSala ? familia.nomesDaSala(sala.codigo) : null;
   const comOsNomes = comQuem && comQuem.length ? { jogadoresSala: comQuem } : {};
+  const desafio = desafioDaTabela();
+  const doDesafio = desafio ? { desafio: { codigo: desafio.codigo, contra: desafio.contra } } : {};
   if (existente) {
     existente.total = total;
     existente.valores = { ...state };
+    Object.assign(existente, doDesafio);
     if (sala) { existente.codigoSala = sala.codigo; if (sala.jeito) existente.jeitoSala = sala.jeito; Object.assign(existente, comOsNomes); }
     else if (partidaCompleta()) { delete existente.codigoSala; delete existente.jeitoSala; delete existente.jogadoresSala; }
   } else {
     const id = Date.now();
-    historico.unshift({ id, data: new Date().toISOString(), total, valores: { ...state }, nome: nomeJogador || undefined,
+    historico.unshift({ id, data: new Date().toISOString(), total, valores: { ...state }, nome: nomeJogador || undefined, ...doDesafio,
       ...(sala ? { codigoSala: sala.codigo, ...(sala.jeito ? { jeitoSala: sala.jeito } : {}), ...comOsNomes } : {}) });
     guardarPartidaSalvaId(id);
   }
@@ -901,8 +904,13 @@ function verificarFimDeJogo() {
   }
 
   const recordeAnterior = recordeSemAPartidaAtual();
+  const desafio = desafioDaTabela();
   salvarPartidaAtual();
-  mostrarFimDeJogo(recordeAnterior);
+  if (desafio) {
+    marcarDesafioDaTabela(null);
+    if (window.familia) familia.resultadoDoDesafio(desafio.codigo, calcularTotais(state).geral);
+  }
+  mostrarFimDeJogo(recordeAnterior, desafio);
 }
 
 function recordeSemAPartidaAtual() {
@@ -1566,7 +1574,7 @@ function mostrarTextoDaSala(el, sala) {
   if (sala) el.insertAdjacentHTML("afterbegin", icone("trofeu"));
 }
 
-function mostrarFimDeJogo(recordeAnterior) {
+function mostrarFimDeJogo(recordeAnterior, desafio = null) {
   const { calculados, geral } = calcularTotais(state);
   const primeira = recordeAnterior === null;
   const novoRecorde = !primeira && geral > recordeAnterior;
@@ -1586,6 +1594,15 @@ function mostrarFimDeJogo(recordeAnterior) {
   if (novoRecorde) textoRecorde.insertAdjacentHTML("afterbegin", icone("trofeu"));
 
   ultimoResultado = { valores: { ...state }, total: geral, data: new Date().toISOString(), novoRecorde };
+
+  // desafio: como ficou (quem ainda não jogou aparece assim)
+  const linhaDesafio = document.getElementById("fim-desafio");
+  linhaDesafio.hidden = !desafio;
+  if (desafio && window.familia) {
+    const escrever = () => { linhaDesafio.textContent = `Desafio: ${familia.textoDoDesafio(desafio.codigo) || "enviado"}`; };
+    escrever();
+    familia.lerResultadosDoDesafio(desafio.codigo).then(escrever).catch(() => {});
+  }
 
   const caixa = document.getElementById("fim-de-jogo");
   caixa.classList.toggle("recorde", novoRecorde);
@@ -1871,6 +1888,7 @@ function marcarSalaDaTabela(codigo, jeito = null) {
 }
 
 function comecarNovaPartida() {
+  desistirDoDesafio();
   marcarSalaDaTabela(null);
   state = {};
   salvar();
@@ -2079,7 +2097,8 @@ async function novoJogo() {
     if (!await familia.sairPerguntando({ paraOutra: true })) return;
   } else if (situacao === "andamento") {
     if (!await confirmar("Começar outra partida?",
-      "Esta fica em pausa no histórico: dá para continuar depois. A tabela fica zerada.", "Começar")) return;
+      desafioDaTabela() ? "O desafio fica como desistência: não dá para voltar a ele. A tabela fica zerada."
+        : "Esta fica em pausa no histórico: dá para continuar depois. A tabela fica zerada.", "Começar")) return;
   } else if (situacao === "terminada") {
     if (!await confirmar("Novo jogo", "Começar um novo jogo com a tabela zerada?", "Começar")) return;
   } else {
@@ -2955,7 +2974,9 @@ const NOMES_COLUNAS = ["descida (↓)", "subida (↑)", "coluna D", "coluna S"];
 function desfazer() {
   if (!podeDesfazerNaSala()) {
     ultimoAviso = Date.now();
-    mostrarLegenda(["Não dá para desfazer", familia.podeDesfazer() && !dadosParaNovaVez
+    mostrarLegenda(["Não dá para desfazer", desafioDaTabela()
+      ? "No desafio, só dá para desfazer a última jogada, antes de rolar os dados de novo."
+      : familia.podeDesfazer() && !dadosParaNovaVez
       ? "Na sala, só dá para desfazer a última jogada, antes de rolar os dados de novo."
       : "A vez já passou para o próximo jogador."]);
     return;
@@ -3924,6 +3945,268 @@ function guardarMesa() {
 let rolandoDados = false;
 const PONTOS_DO_DADO = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
+// ---------- desafio com os mesmos dados (a partida deste aparelho) ----------
+// Enquanto a tabela é de um desafio, cada dado sai da semente do desafio, da vez
+// (quantas casas já foram marcadas), da jogada (1ª a 3ª) e da posição do dado:
+// quem segura os mesmos dados vê as mesmas faces. Só pelos dados do app, e o
+// Desfazer só vale antes de rolar de novo (como na sala).
+const CHAVE_DESAFIO_DA_TABELA = "yam-desafio-da-tabela";
+function desafioDaTabela() {
+  const d = ler(CHAVE_DESAFIO_DA_TABELA, null);
+  return d && typeof d.codigo === "string" && typeof d.semente === "number" ? d : null;
+}
+function marcarDesafioDaTabela(d) {
+  try {
+    if (d) localStorage.setItem(CHAVE_DESAFIO_DA_TABELA, JSON.stringify(d));
+    else localStorage.removeItem(CHAVE_DESAFIO_DA_TABELA);
+  } catch {}
+  atualizarFaixaDoDesafio();
+}
+
+const juntarNomesDoDesafio = nomes => {
+  const l = (nomes || []).filter(Boolean);
+  return l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}` : (l[0] || "um amigo");
+};
+
+function atualizarFaixaDoDesafio() {
+  const faixa = document.getElementById("faixa-desafio");
+  if (!faixa) return;
+  const d = desafioDaTabela();
+  faixa.hidden = !d;
+  if (d) faixa.innerHTML = `${icone("dado")}<span>Desafio com <strong></strong> · os mesmos dados para vocês</span>`;
+  if (d) faixa.querySelector("strong").textContent = juntarNomesDoDesafio(d.contra);
+}
+atualizarFaixaDoDesafio(); // (ao abrir o app no meio de um desafio)
+
+// Mistura de números (murmur3): o mesmo pedido dá sempre a mesma face.
+function faceDoDesafio(semente, vez, jogada, dado) {
+  let h = (semente ^ Math.imul(vez + 1, 0x9E3779B1) ^ Math.imul(jogada + 1, 0x85EBCA77) ^ Math.imul(dado + 1, 0xC2B2AE3D)) >>> 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x85EBCA6B);
+  h ^= h >>> 13; h = Math.imul(h, 0xC2B2AE35);
+  h ^= h >>> 16;
+  return 1 + ((h >>> 0) % 6);
+}
+
+function faceNova(dado) {
+  const d = desafioDaTabela();
+  return d ? faceDoDesafio(d.semente, casasMarcadas(), mesa.jogada, dado) : sortearFace();
+}
+
+// Antes de começar um desafio: não dá numa sala; a partida de agora vai para o
+// histórico (pergunta antes). Devolve true se pode começar.
+async function prepararParaDesafio() {
+  const situacao = situacaoDoJogo();
+  if (situacao === "sala") { await avisar("Saia da sala antes de jogar um desafio.", "Você está numa sala"); return false; }
+  if (situacao === "andamento") {
+    if (!await confirmar("Começar o desafio?", desafioDaTabela()
+      ? "O desafio de agora fica como desistência: não dá para voltar a ele."
+      : "A partida de agora fica em pausa no histórico: dá para continuar depois.", "Começar")) return false;
+  }
+  if (partidaTemValores(state)) salvarPartidaAtual();
+  comecarNovaPartida();
+  return true;
+}
+
+function iniciarDesafio({ codigo, semente, contra }) {
+  marcarDesafioDaTabela({ codigo, semente, contra: (contra || []).filter(Boolean), em: Date.now() });
+  fecharFimDeJogo();
+  mostrarTela("tela-jogo");
+  ultimoAviso = Date.now();
+  mostrarLegenda([`Desafio com ${juntarNomesDoDesafio(contra)}`,
+    "Os dados são os mesmos para vocês: segurando os mesmos, cai igual. Só pelos dados do app (o Desfazer vale antes de rolar de novo)."]);
+}
+
+// Largou o desafio pela metade (nova partida, sala…): conta como desistência.
+function desistirDoDesafio() {
+  const d = desafioDaTabela();
+  if (!d) return;
+  marcarDesafioDaTabela(null);
+  if (partidaCompleta()) return;
+  if (window.familia) familia.resultadoDoDesafio(d.codigo, calcularTotais(state).geral, true);
+}
+
+// ---------- dica de jogada ----------
+// Fora de sala e fora do desafio, o botão "Dica" diz o que fazer com os dados:
+// segurar quais e rolar de novo, ou marcar onde. Pesa todas as mãos possíveis
+// (os 252 jeitos de cair 5 dados, sem contar a ordem) pelo que cada casa rende
+// comparado com o que ela costuma valer, e escolhe o que rende mais em média.
+const REFERENCIA_COMBO = { 9: 25, 10: 35, 11: 25, 12: 30, 15: 12 };
+const ALVO_DA_LINHA = { 9: "a Quadra", 10: "o Full", 11: "a Sequência menor", 12: "a Sequência maior", 13: "o MIN", 14: "o MAX", 15: "o YAM" };
+
+// Os jeitos de cair k dados (ordenados) e a chance de cada um: RESULTADOS[k] = [[faces], chance]
+const RESULTADOS_DOS_DADOS = (() => {
+  const fat = n => (n <= 1 ? 1 : n * fat(n - 1));
+  const todos = [];
+  for (let k = 0; k <= 5; k++) {
+    const lista = [];
+    const montar = (a, de) => {
+      if (a.length === k) {
+        const qtd = [0, 0, 0, 0, 0, 0, 0];
+        a.forEach(f => qtd[f]++);
+        lista.push([a, fat(k) / qtd.reduce((p, q) => p * fat(q), 1) / 6 ** k]);
+        return;
+      }
+      for (let f = de; f <= 6; f++) montar([...a, f], f);
+    };
+    montar([], 1);
+    todos.push(lista);
+  }
+  return todos;
+})();
+
+function dicaDisponivel() {
+  try {
+    return !(window.familia && familia.ativa()) && !desafioDaTabela() && mesa.jogada > 0 && !rolandoDados && !partidaCompleta();
+  } catch { return false; }
+}
+
+// O que rende marcar `valor` na casa (para a dica): o valor menos o de costume.
+function utilidadeDaCasa(linha, col, valor) {
+  let u;
+  if (linha <= 5) {
+    u = valor - REFERENCIA_BONUS[linha];
+    const risco = riscoParaOBonus(linha, col, valor).nivel;
+    if (risco === -1) u += 20;
+    else if (risco === 3) u -= 20;
+  } else if (linha === 13) u = valor === 0 ? -12 : 12 - valor; // MIN: quanto menor, melhor
+  else if (linha === 14) u = valor === 0 ? -24 : valor - 24;   // MAX
+  else u = valor - REFERENCIA_COMBO[linha];
+  if (col === 2) u -= 1.5; // a Desordem aceita qualquer ordem: fica para quando nada mais servir
+  return u;
+}
+
+// A melhor casa para esta mão (ordenada): { u, linha, col, valor } (valor 0 = riscar).
+function melhorMarcacao(mao, comSeco, ctx) {
+  let melhor = null;
+  for (const linha of LINHAS_JOGO) {
+    const valor = valorDaJogada(linha, mao);
+    for (let col = 0; col < COLUNAS; col++) {
+      if (preenchida(linha, col)) continue;
+      const opcoes = valor === null || valor === 0 || (col === 3 && !comSeco) ? [0] : [valor, 0];
+      for (const v of opcoes) {
+        const k = `${linha}-${col}:${v}`;
+        let u = ctx.casas.get(k);
+        if (u === undefined) {
+          u = v === 0 || validar(`${linha}-${col}`, String(v)) === null ? utilidadeDaCasa(linha, col, v) : null;
+          ctx.casas.set(k, u);
+        }
+        if (u !== null && (!melhor || u > melhor.u)) melhor = { u, linha, col, valor: v };
+      }
+    }
+  }
+  return melhor;
+}
+
+function segurosDaMao(mao) {
+  const vistos = new Map();
+  for (let m = 0; m < 31; m++) { // (segurar os 5 é o mesmo que marcar agora)
+    const s = mao.filter((_, i) => m & (1 << i));
+    vistos.set(s.join(""), s);
+  }
+  return [...vistos.values()];
+}
+
+const juntarOrdenado = (a, b) => {
+  const r = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) r.push(j >= b.length || (i < a.length && a[i] <= b[j]) ? a[i++] : b[j++]);
+  return r;
+};
+
+// Segurando `seguro` e rolando o resto, quanto rende em média (sobram: rolagens depois desta).
+function rendeSegurando(seguro, sobram, ctx) {
+  const chave = `${seguro.join("")}|${sobram}`;
+  if (ctx.medias.has(chave)) return ctx.medias.get(chave);
+  let soma = 0;
+  for (const [novos, chance] of RESULTADOS_DOS_DADOS[5 - seguro.length]) soma += chance * rendeAMao(juntarOrdenado(seguro, novos), sobram, ctx);
+  ctx.medias.set(chave, soma);
+  return soma;
+}
+
+function rendeAMao(mao, sobram, ctx) {
+  const chave = `${mao.join("")}|${sobram}`;
+  if (ctx.maos.has(chave)) return ctx.maos.get(chave);
+  const agora = melhorMarcacao(mao, false, ctx);
+  let v = agora ? agora.u : -50;
+  if (sobram > 0) for (const s of segurosDaMao(mao)) v = Math.max(v, rendeSegurando(s, sobram - 1, ctx));
+  ctx.maos.set(chave, v);
+  return v;
+}
+
+// { tipo: "rolar", seguro, alvo } ou { tipo: "marcar", linha, col, valor } (ou null)
+function calcularDica() {
+  const ctx = { casas: new Map(), maos: new Map(), medias: new Map() };
+  const mao = [...mesa.valores].sort((a, b) => a - b);
+  const agora = melhorMarcacao(mao, mesa.jogada === 1, ctx);
+  const sobram = 3 - mesa.jogada;
+  let melhor = null;
+  if (sobram > 0) {
+    for (const s of segurosDaMao(mao)) {
+      const media = rendeSegurando(s, sobram - 1, ctx);
+      if (!melhor || media > melhor.media) melhor = { seguro: s, media };
+    }
+  }
+  if (melhor && (!agora || melhor.media > agora.u + 0.5)) {
+    // o que a mão mais vira na próxima rolagem (para dizer o que está buscando)
+    const chances = {};
+    for (const [novos, chance] of RESULTADOS_DOS_DADOS[5 - melhor.seguro.length]) {
+      const m = melhorMarcacao(juntarOrdenado(melhor.seguro, novos), false, ctx);
+      // (só o que melhora: com a quadra na mão, a busca é o YAM)
+      const jaTem = m ? valorDaJogada(m.linha, mao) : null;
+      if (m && m.valor > 0 && (jaTem === null || m.valor > jaTem)) chances[m.linha] = (chances[m.linha] || 0) + chance;
+    }
+    const alvo = Object.entries(chances).sort((a, b) => b[1] - a[1])[0];
+    return { tipo: "rolar", seguro: melhor.seguro, alvo: alvo ? Number(alvo[0]) : null };
+  }
+  return agora ? { tipo: "marcar", ...agora } : null;
+}
+
+function textoDaDica(d) {
+  if (!d) return "";
+  if (d.tipo === "rolar") {
+    const alvo = d.alvo === null ? "" : `, buscando ${d.alvo <= 5 ? `mais ${d.alvo + 1}` : ALVO_DA_LINHA[d.alvo]}`;
+    const resto = 5 - d.seguro.length;
+    return d.seguro.length
+      ? `Segure ${d.seguro.join(" ")} e role ${resto === 1 ? "o outro" : `os outros ${resto}`}${alvo}.`
+      : `Role os 5 de novo${alvo}.`;
+  }
+  const casa = d.linha <= 5 ? String(d.linha + 1) : siglaDaCasa(d.linha);
+  if (d.valor === 0) return `Risque o ${casa} na ${NOMES_COLUNAS[d.col]}: é o que menos perde agora.`;
+  const garante = d.linha <= 5 && riscoParaOBonus(d.linha, d.col, d.valor).nivel === -1;
+  return `Marque ${d.valor} no ${casa} na ${NOMES_COLUNAS[d.col]}${garante ? ": garante o bônus" : mesa.jogada < 3 ? ", sem rolar de novo" : ""}.`;
+}
+
+let dicaAgora = null;
+function mostrarDica() {
+  if (!dicaDisponivel()) return;
+  const caixa = document.getElementById("dados-dica");
+  caixa.hidden = false;
+  caixa.textContent = "Pensando…";
+  setTimeout(() => {
+    dicaAgora = calcularDica();
+    caixa.replaceChildren(elemento("span", "", textoDaDica(dicaAgora) || "Sem dica agora."));
+    if (dicaAgora && dicaAgora.tipo === "rolar") {
+      const usar = elemento("button", "link", "Segurar assim");
+      usar.onclick = aplicarDica;
+      caixa.appendChild(usar);
+    }
+  }, 30);
+}
+
+function aplicarDica() {
+  if (!dicaAgora || dicaAgora.tipo !== "rolar" || rolandoDados) return;
+  const falta = [...dicaAgora.seguro];
+  mesa.segurados = mesa.valores.map(f => {
+    const i = falta.indexOf(f);
+    if (i < 0) return false;
+    falta.splice(i, 1);
+    return true;
+  });
+  guardarMesa();
+  desenharDados();
+  avisarMesa();
+}
+
 function sortearFace() {
   const n = new Uint32Array(1);
   crypto.getRandomValues(n);
@@ -3974,7 +4257,7 @@ function rolarDados() {
   dadosParaNovaVez = false;
   mesa.jogada++;
   // o resultado sai já no começo e fica guardado (recarregar no meio não rola de novo)
-  const resultado = mesa.valores.map((f, i) => (soltos.includes(i) ? sortearFace() : f));
+  const resultado = mesa.valores.map((f, i) => (soltos.includes(i) ? faceNova(i) : f));
   try {
     localStorage.setItem(CHAVE_MESA, JSON.stringify({ ...mesa, valores: resultado, novaVez: false }));
   } catch {}
@@ -4492,6 +4775,10 @@ function desenharDados(rolando = []) {
   marcar.className = fim ? "principal" : "";
   botao.className = fim ? "" : "principal";
   botao.hidden = fim && !marcar.hidden;
+
+  // dica (fora de sala e do desafio); a de antes some quando os dados mudam
+  document.getElementById("dados-botao-dica").hidden = !dicaDisponivel() || rolando.length > 0;
+  document.getElementById("dados-dica").hidden = true;
 }
 
 // ---------- sem zoom no toque duplo ----------
@@ -5124,8 +5411,8 @@ if (typeof ResizeObserver === "function") {
 // Quem já usava o app vê uma janelinha com o que mudou; quem está chegando agora
 // vê as boas-vindas (e as novidades ficam marcadas como vistas).
 const CHAVE_NOVIDADES = "yam-novidades";
-const NOVIDADES = "conquistas-2026-12"; // trocar quando houver novidades novas para mostrar
-const NOVIDADES_ANTERIORES = "amigos-2026-12"; // quem já viu estas não vê de novo os itens antigos
+const NOVIDADES = "desafio-2026-12"; // trocar quando houver novidades novas para mostrar
+const NOVIDADES_ANTERIORES = "conquistas-2026-12"; // quem já viu estas não vê de novo os itens antigos
 
 function fecharNovidades() {
   try { localStorage.setItem(CHAVE_NOVIDADES, NOVIDADES); } catch {}
@@ -5274,6 +5561,11 @@ function textoDaJogada(nome, key, valor) {
 // Anti-trapaça na sala: com "só os dados do app" ninguém digita pontos; e uma
 // casa já marcada não muda (errou agora? Desfazer, só a última jogada).
 function podeDigitarNaCasa(valorAtual) {
+  if (desafioDaTabela() && !partidaCompleta()) {
+    ultimoAviso = Date.now();
+    mostrarLegenda(["No desafio, só pelos dados do app", "Toque no dado lá embaixo, role e use Marcar (ou Riscar)."]);
+    return false;
+  }
   if (!window.familia || !familia.ativa() || familia.revelada()) return true;
   ultimoAviso = Date.now();
   if (familia.soDadosDoApp()) {
@@ -5290,6 +5582,7 @@ function podeDigitarNaCasa(valorAtual) {
 
 // Desfazer na sala: só a última jogada e antes de rolar os dados de novo.
 function podeDesfazerNaSala() {
+  if (desafioDaTabela()) return dadosParaNovaVez;
   if (!window.familia || !familia.ativa() || familia.revelada()) return true;
   return dadosParaNovaVez && familia.podeDesfazer();
 }
@@ -5816,6 +6109,7 @@ function voltarDoRanking() {
 // Esc fecha a janela que estiver aberta por cima (a de cima primeiro).
 const FECHAR_COM_ESC = [
   ["janela-pergunta", () => responder(false)],
+  ["janela-perfil", () => window.familia && familia.fecharPerfil()],
   ["janela-excluir-conta", () => responderExcluir(false)],
   ["vez-reacoes", () => window.familia && familia.alternarReacoes(false)],
   ["janela-chat", () => window.familia && familia.fecharChat()],

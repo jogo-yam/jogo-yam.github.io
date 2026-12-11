@@ -751,3 +751,87 @@ test("sala simulada: excluir a conta apaga tudo do nome na nuvem e não registra
   await ana.familia("registrarNomeSePrecisar(true)");
   assert.equal(banco.ler("usuarios/ana/nome"), "Ana", "volta quando a pessoa escolhe o nome de novo");
 });
+
+test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as mesmas faces e os dois comparam", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const eva = celular(banco, "uidEva", "Eva");
+  comId(banco, eva, "jeva");
+  await ficarAmigos(ana, "jana", eva, "jeva");
+  eva.familia("escutarAmizades()");
+  eva.responder("fechou"); // fecha a pergunta do desafio sem jogar (no simulador, o "Depois" pergunta de novo)
+
+  const codigo = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])');
+  assert.match(codigo, /^[a-z0-9]{8}$/);
+  const d = banco.ler(`desafios/${codigo}`);
+  assert.equal(d.de, "jana");
+  assert.deepEqual(d.para, { jeva: true });
+  assert.equal(banco.ler(`desafiosRecebidos/jeva/${codigo}/deId`), "jana");
+  assert.equal(ana.rodar("desafioDaTabela().codigo"), codigo, "a tabela da Ana é do desafio");
+  await assentar(300);
+  assert.ok(eva.perguntas.includes("Ana te desafiou"), "Eva recebe a pergunta: " + JSON.stringify(eva.perguntas));
+
+  // só pelos dados; os dados de Ana
+  assert.equal(ana.rodar('podeDigitarNaCasa("")'), false, "no desafio não se digita ponto");
+  ana.rodar("abrirDados(); rolarDados()");
+  const daAna = ana.rodar("JSON.stringify(mesa.valores)");
+
+  // Eva joga depois: a mesma 1ª rolagem
+  assert.equal(eva.rodar("JSON.stringify(desafioDaTabela())"), "null", "Eva ainda não começou: " + JSON.stringify(eva.perguntas));
+  assert.equal(await eva.familia(`jogarDesafio("${codigo}")`), true);
+  assert.equal(banco.ler(`desafiosRecebidos/jeva/${codigo}`), null, "sai da lista de recebidos");
+  eva.rodar("abrirDados(); rolarDados()");
+  assert.equal(eva.rodar("JSON.stringify(mesa.valores)"), daAna, "as mesmas faces");
+  await assert.rejects(eva.familia(`jogarDesafio("${codigo}")`), /já jogou/);
+
+  // os resultados e o placar
+  await ana.familia(`resultadoDoDesafio("${codigo}", 812)`);
+  await eva.familia(`resultadoDoDesafio("${codigo}", 760)`);
+  assert.equal(banco.ler(`desafios/${codigo}/resultados/jana/total`), 812);
+  assert.equal(banco.ler(`desafios/${codigo}/resultados/jeva/total`), 760);
+  await ana.familia(`lerResultadosDoDesafio("${codigo}")`);
+  assert.equal(ana.familia(`textoDoDesafio("${codigo}")`), "812 × 760 Eva");
+  await eva.familia(`lerResultadosDoDesafio("${codigo}")`);
+  assert.equal(eva.familia(`textoDoDesafio("${codigo}")`), "760 × 812 Ana");
+
+  // largar um desafio no meio conta como desistência
+  const outro = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])');
+  ana.marcar("0-3", 2);
+  ana.rodar("comecarNovaPartida()");
+  await assentar(50);
+  assert.equal(ana.rodar("desafioDaTabela()"), null);
+  assert.equal(banco.ler(`desafios/${outro}/resultados/jana/desistiu`), true);
+});
+
+test("app: os dados do desafio só dependem da semente, da vez, da jogada e do dado", () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  const faces = ana.rodar("Array.from({ length: 600 }, (_, i) => faceDoDesafio(12345, i % 52, 1 + (i % 3), i % 5))");
+  assert.deepEqual(faces, ana.rodar("Array.from({ length: 600 }, (_, i) => faceDoDesafio(12345, i % 52, 1 + (i % 3), i % 5))"));
+  const conta = [0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 6000; i++) conta[ana.rodar(`faceDoDesafio(${i * 7919}, ${i % 52}, 1, ${i % 5})`)]++;
+  for (let f = 1; f <= 6; f++) assert.ok(conta[f] > 850 && conta[f] < 1150, `a face ${f} sai em 1/6 das vezes (${conta[f]})`);
+  assert.notDeepEqual(ana.rodar("[0,1,2,3,4].map(i => faceDoDesafio(1, 0, 1, i))"), ana.rodar("[0,1,2,3,4].map(i => faceDoDesafio(2, 0, 1, i))"));
+});
+
+test("app: a dica segura a quadra para buscar o YAM e marca o que já está bom", () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  // quatro 6 na 1ª jogada: segurar os 6
+  ana.rodar("mesa.valores = [6, 6, 2, 6, 6]; mesa.jogada = 1; mesa.segurados = [false, false, false, false, false]");
+  const d1 = ana.rodar("calcularDica()");
+  assert.equal(d1.tipo, "rolar");
+  assert.deepEqual([...d1.seguro], [6, 6, 6, 6]);
+  assert.equal(ana.rodar("textoDaDica(calcularDica())"), "Segure 6 6 6 6 e role o outro, buscando o YAM.");
+  ana.rodar("dicaAgora = calcularDica(); aplicarDica()");
+  assert.deepEqual(JSON.parse(ana.rodar("JSON.stringify(mesa.segurados)")), [true, true, false, true, true]);
+  // YAM na 3ª jogada: marcar no YAM
+  ana.rodar("mesa.valores = [5, 5, 5, 5, 5]; mesa.jogada = 3");
+  const d2 = ana.rodar("calcularDica()");
+  assert.equal(d2.tipo, "marcar");
+  assert.equal(d2.linha, 15);
+  assert.equal(d2.valor, 75);
+  // em sala não aparece
+  assert.equal(ana.rodar("dicaDisponivel()"), true);
+});
