@@ -436,3 +436,46 @@ test("pedido de amizade: avisa os aparelhos de quem recebeu, uma vez só, e só 
   assert.equal((await pedido("jbia")).status, 400, "para si mesmo");
   assert.equal(enviados.length, 0);
 });
+
+test("desafio: avisa os aparelhos de cada desafiado, uma vez só, e só desafio novo", async () => {
+  const { tratarDesafio } = await carregar();
+  const { jwk, publica } = chavesVapid();
+  const bia = celular();
+  const caio = celular();
+  const agora = 61 * 24 * 60 * 60 * 1000;
+  const banco = {
+    desafios: {
+      abcd2345: { de: "jdavi", nome: "Davi", semente: 1, em: agora - 2000, para: { jbia: true, jcaio: true } },
+      velho234: { de: "jdavi", nome: "Davi", semente: 1, em: agora - 10 * 60000, para: { jbia: true } }
+    },
+    avisos: {
+      jbia: { celular: { endpoint: "https://fcm.googleapis.com/wp/bia", p256dh: bia.p256dh, auth: bia.auth, em: 1 } },
+      jcaio: { celular: { endpoint: "https://fcm.googleapis.com/wp/caio", p256dh: caio.p256dh, auth: caio.auth, em: 1 } }
+    }
+  };
+  const enviados = [];
+  const buscar = async (url, opcoes = {}) => {
+    if (url.includes("firebaseio")) {
+      const caminho = url.replace(/^https:\/\/teste\.firebaseio\.com\//, "").replace(/\.json\?.*/, "").split("/");
+      const valor = caminho.reduce((o, k) => (o ? o[k] : undefined), banco) ?? null;
+      return { ok: true, json: async () => JSON.parse(JSON.stringify(valor)) };
+    }
+    enviados.push({ url, opcoes });
+    return { ok: true, status: 201 };
+  };
+  const env = { FIREBASE_DB: "https://teste.firebaseio.com", VAPID_PUBLICA: publica, VAPID_PRIVADA: JSON.stringify(jwk) };
+  const pedido = codigo => tratarDesafio({ token: "tok", codigo }, env, agora, buscar);
+  const r = await pedido("abcd2345");
+  assert.equal(r.status, 200, r.motivo);
+  assert.deepEqual(enviados.map(e => e.url).sort(), ["https://fcm.googleapis.com/wp/bia", "https://fcm.googleapis.com/wp/caio"]);
+  const dados = JSON.parse(decifrar(enviados.find(e => e.url.endsWith("/bia")).opcoes.body, bia));
+  assert.equal(dados.tipo, "desafio");
+  assert.equal(dados.codigo, "abcd2345");
+  assert.equal(dados.texto, "Davi te desafiou: os mesmos dados, quem fizer mais pontos ganha. Toque para jogar.");
+  enviados.length = 0;
+  assert.equal((await pedido("abcd2345")).motivo, "já avisado");
+  assert.equal((await pedido("velho234")).motivo, "desafio antigo");
+  assert.equal((await pedido("nada2345")).motivo, "sem desafio");
+  assert.equal((await pedido("../x")).status, 400);
+  assert.equal(enviados.length, 0);
+});

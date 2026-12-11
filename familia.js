@@ -3657,10 +3657,25 @@ async function criarDesafio(pessoas) {
   };
   for (const p of pessoas) mudancas[`desafiosRecebidos/${identidadeReal(p.id)}/${codigo}`] = { deId: u.id, nome: u.nome, em: serverTimestamp() };
   await comLimite(update(ref(db), mudancas));
+  avisarDesafio(codigo);
   const contra = pessoas.map(p => ({ id: identidadeReal(p.id), nome: p.nome || "" }));
   guardarDesafio(codigo, { semente, deId: u.id, nomeDe: u.nome, contra, meu: true, em: Date.now() });
   iniciarDesafio({ codigo, semente, contra: contra.map(p => p.nome) });
   return codigo;
+}
+
+// Pede ao servidor de avisos a notificação do desafio (ele confere no banco).
+async function avisarDesafio(codigo) {
+  if (!AVISOS_URL || !auth.currentUser) return;
+  try {
+    const token = await auth.currentUser.getIdToken();
+    await fetch(`${AVISOS_URL}/desafio`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ token, codigo }),
+      keepalive: true
+    });
+  } catch { /* sem o aviso, a pessoa vê o desafio ao abrir o app */ }
 }
 
 // Aceita um desafio que chegou: confere que ainda não jogou e começa.

@@ -292,6 +292,45 @@ export async function tratarConvite(pedido, env, agora = Date.now(), buscar = fe
   return { status: enviados ? 200 : 502, motivo: `avisados ${enviados} de ${aparelhos.length}` };
 }
 
+// ---------- desafio ----------
+// O app grava desafios/<codigo> (as regras conferem que é do dono do nome e só
+// para amigos) e chama aqui: o servidor lê o desafio e avisa os aparelhos de
+// cada desafiado. O mesmo desafio não é avisado duas vezes.
+const desafiosAvisados = new Map(); // codigo -> quando
+
+export async function tratarDesafio(pedido, env, agora = Date.now(), buscar = fetch) {
+  const { token, codigo } = pedido || {};
+  if (typeof token !== "string" || !/^[a-z0-9]{8}$/.test(String(codigo))) return { status: 400, motivo: "pedido inválido" };
+  const com = caminho => `${env.FIREBASE_DB}/${caminho}.json?auth=${encodeURIComponent(token)}`;
+  const r = await buscar(com(`desafios/${codigo}`));
+  if (!r.ok) return { status: 403, motivo: "sem acesso ao desafio" };
+  const d = await r.json();
+  if (!d || typeof d.nome !== "string" || !d.nome || !d.para || typeof d.para !== "object") return { status: 204, motivo: "sem desafio" };
+  if (typeof d.em !== "number" || Math.abs(agora - d.em) > PEDIDO_NOVO) return { status: 204, motivo: "desafio antigo" };
+  for (const [k, quando] of desafiosAvisados) if (agora - quando > PEDIDO_NOVO * 2) desafiosAvisados.delete(k);
+  if (desafiosAvisados.has(codigo)) return { status: 204, motivo: "já avisado" };
+  desafiosAvisados.set(codigo, agora);
+
+  const ehId = v => /^[A-Za-z0-9_-]{1,40}$/.test(String(v));
+  const dados = {
+    tipo: "desafio",
+    titulo: "Desafio no YAM",
+    texto: `${d.nome.slice(0, 20)} te desafiou: os mesmos dados, quem fizer mais pontos ganha. Toque para jogar.`,
+    codigo: String(codigo)
+  };
+  let enviados = 0, total = 0;
+  for (const para of Object.keys(d.para).filter(id => d.para[id] === true && ehId(id) && id !== d.de).slice(0, 20)) {
+    const a = await buscar(com(`avisos/${para}`));
+    const aparelhos = a.ok ? Object.values((await a.json()) || {}).filter(i => i && typeof i.endpoint === "string" && i.p256dh && i.auth) : [];
+    for (const i of aparelhos) {
+      total++;
+      try { if ((await enviarPush(i, dados, env, buscar)).ok) enviados++; } catch { /* segue para o próximo */ }
+    }
+  }
+  if (!total) return { status: 204, motivo: "não pediram avisos" };
+  return { status: enviados ? 200 : 502, motivo: `avisados ${enviados} de ${total}` };
+}
+
 // ---------- pedido de amizade ----------
 // O app grava pedidosAmizade/<para>/<de> (as regras conferem que é do dono do
 // nome) e chama aqui: o servidor lê o pedido e manda a notificação para os
@@ -504,7 +543,7 @@ export default {
     const cors = cabecalhosCors(request.headers.get("Origin") || "", env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const url = new URL(request.url);
-    const tratar = { "/vez": tratarVez, "/pausa": tratarPausa, "/convite": tratarConvite, "/amizade": tratarAmizade }[url.pathname];
+    const tratar = { "/vez": tratarVez, "/pausa": tratarPausa, "/convite": tratarConvite, "/amizade": tratarAmizade, "/desafio": tratarDesafio }[url.pathname];
     if (request.method !== "POST" || !tratar) {
       return new Response("YAM avisos", { status: url.pathname === "/" ? 200 : 404, headers: cors });
     }

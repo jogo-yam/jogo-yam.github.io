@@ -1,5 +1,5 @@
 // Ao publicar mudanças, aumente a versão para limpar o cache antigo.
-const CACHE_NAME = "yam-cache-v149";
+const CACHE_NAME = "yam-cache-v150";
 const FILES_TO_CACHE = [
   "./",
   "./index.html",
@@ -53,6 +53,7 @@ self.addEventListener("push", event => {
     body: dados.texto ? (daVez ? `${dados.texto}\nAgora é a sua vez.` : dados.texto) : "Toque para jogar.",
     icon: "icone-mesa-192.png",
     tag: dados.tipo === "amizade" ? `amizade-${dados.de || ""}` // um aviso por pessoa
+      : dados.tipo === "desafio" ? `desafio-${dados.codigo || ""}`
       : `${dados.tipo === "convite" ? "convite" : "vez"}-${dados.codigo || ""}`, // um aviso por sala: o novo substitui o antigo
     renotify: true,
     data: { url: "./" }
