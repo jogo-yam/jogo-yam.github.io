@@ -3732,7 +3732,12 @@ async function enviarResultadosDosDesafios() {
 async function lerResultadosDoDesafio(codigo) {
   try {
     const d = (await comLimite(lerDoBanco(`desafios/${codigo}`), 8000)).val();
-    if (!d) { resultadosDosDesafios[codigo] = null; return null; }
+    if (!d) {
+      // o desafio não existe mais no banco (apagado, ou passou do prazo): sai daqui também
+      resultadosDosDesafios[codigo] = null;
+      if (meusDesafios()[codigo]) { esquecerDesafio(codigo); amizadesMudaram(); }
+      return null;
+    }
     resultadosDosDesafios[codigo] = d.resultados || {};
     return resultadosDosDesafios[codigo];
   } catch { return resultadosDosDesafios[codigo]; }

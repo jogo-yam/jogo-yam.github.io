@@ -802,6 +802,16 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   await assentar(50);
   assert.equal(ana.rodar("desafioDaTabela()"), null);
   assert.equal(banco.ler(`desafios/${outro}/resultados/jana/desistiu`), true);
+
+  // desafio apagado do banco: some da lista dos dois aparelhos
+  banco.arvore.desafios[codigo] = undefined;
+  delete banco.arvore.desafios[codigo];
+  await ana.familia(`lerResultadosDoDesafio("${codigo}")`);
+  await eva.familia(`lerResultadosDoDesafio("${codigo}")`);
+  assert.equal(ana.familia(`JSON.stringify(Object.keys(meusDesafios()).includes("${codigo}"))`), "false");
+  assert.equal(eva.familia(`JSON.stringify(Object.keys(meusDesafios()).includes("${codigo}"))`), "false");
+  assert.equal(ana.familia(`textoDoDesafio("${codigo}")`), "");
+  assert.equal(ana.familia(`JSON.stringify(Object.keys(meusDesafios()).includes("${outro}"))`), "true", "os outros desafios continuam");
 });
 
 test("app: os dados do desafio só dependem da semente, da vez, da jogada e do dado", () => {
