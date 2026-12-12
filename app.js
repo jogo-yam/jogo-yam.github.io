@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 157;
+const VERSAO = 158;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4257,51 +4257,6 @@ function casasParaMarcar(dados) {
   return casas;
 }
 
-// O que a jogada atual vale (mesmas regras de valoresPossiveis):
-// 1) as combinações que dá para marcar agora na sua tabela; se não der nenhuma,
-//    o número com menor risco de perder o bônus e onde marcar;
-// 2) a soma (para o MIN e o MAX).
-function oQueValem(v) {
-  const soma = v.reduce((a, b) => a + b, 0);
-  const qtd = [0, 0, 0, 0, 0, 0, 0];
-  v.forEach(f => qtd[f]++);
-  const linhas = [];
-  const marcaveis = combinacoesMarcaveis(v);
-  if (marcaveis.length) {
-    linhas.push(marcaveis.map(([nome, , valor, col]) => `${nome} ${valor}, na ${NOMES_COLUNAS[col]}`).join(" · "));
-  } else {
-    const s = sugestaoDeNumero(qtd);
-    if (s) {
-      linhas.push(`${["", "Um", "Dois", "Três", "Quatro", "Cinco"][qtd[s.face]]} ${s.face} → ${s.valor}, na ${NOMES_COLUNAS[s.col]}` +
-        (s.garante ? " (garante o bônus)" : ""));
-    }
-  }
-  linhas.push(`Soma dos dados: ${soma}`);
-  return linhas.join("\n");
-}
-
-// Ordem de preferência das colunas nas sugestões: primeiro o Seco (só vale na
-// 1ª jogada), depois descida e subida, e por último a Desordem (que aceita
-// qualquer ordem e por isso fica para quando nada mais servir).
-const PRIORIDADE_COLUNA = [1, 1, 2, 0]; // ↓ ↑ D S
-
-function melhorColuna(linha, valor) {
-  return colunasLivres(linha, valor)
-    .sort((a, b) => PRIORIDADE_COLUNA[a] - PRIORIDADE_COLUNA[b] || a - b)[0];
-}
-
-// Combinações do 2º total que estes dados fazem e têm casa livre:
-// [nome, linha, valor, coluna sugerida]. Com os 5 iguais vale YAM, número ou MIN/MAX (não Quadra).
-function combinacoesMarcaveis(dados) {
-  return [["YAM", 15], ["Q", 9], ["F", 10], ["S-", 11], ["S+", 12]]
-    .map(([nome, linha]) => {
-      const valor = valorDaJogada(linha, dados);
-      return [nome, linha, valor, valor === null ? undefined : melhorColuna(linha, valor)];
-    })
-    .filter(([, , valor, col]) => valor !== null && col !== undefined)
-    .sort((a, b) => PRIORIDADE_COLUNA[a[3]] - PRIORIDADE_COLUNA[b[3]]);
-}
-
 // ---------- marcar pelos dados ----------
 // "Marcar" fecha os dados e destaca na tabela as casas onde a jogada pode ir,
 // já com o valor de cada uma. Um toque na casa marca (como se tivesse digitado).
@@ -4330,20 +4285,10 @@ function marcarPelosDados(riscar = false) {
   casasMarcaveis = casas;
   riscandoPelosDados = riscar;
 
-  // sem combinação para marcar: a casa sugerida (menor risco para o bônus) fica mais forte
-  let sugerida = null;
-  const combinacoes = riscar ? [] : combinacoesMarcaveis(mesa.valores);
-  const daDica = dicaPedida() && planoDaVez() ? ondeMarcar(planoDaVez()) : null; // só se pediu a dica
-  if (daDica && (daDica.valor === 0) === riscar && casas[`${daDica.linha}-${daDica.col}`] !== undefined) {
-    sugerida = `${daDica.linha}-${daDica.col}`;
-  } else if (combinacoes.length) {
-    sugerida = `${combinacoes[0][1]}-${combinacoes[0][3]}`;
-  } else if (!riscar) {
-    const qtd = [0, 0, 0, 0, 0, 0, 0];
-    mesa.valores.forEach(f => qtd[f]++);
-    const s = sugestaoDeNumero(qtd);
-    if (s) sugerida = `${s.face - 1}-${s.col}`;
-  }
+  // a casa da dica fica mais forte, se a pessoa pediu a dica para estes dados
+  const daDica = dicaPedida() && planoDaVez() ? ondeMarcar(planoDaVez()) : null;
+  const naDica = daDica && `${daDica.linha}-${daDica.col}`;
+  const sugerida = naDica && (daDica.valor === 0) === riscar && casas[naDica] !== undefined ? naDica : null;
   destacarCasasMarcaveis(sugerida);
 
   const dadosNaBarra = document.getElementById("marcar-dados");
@@ -4433,29 +4378,6 @@ function riscoParaOBonus(linha, col, valor) {
   if (depois + maximo < META_BONUS) return { nivel: 3, folga: depois + maximo - META_BONUS };
   const folga = depois + outras.reduce((s, l) => s + REFERENCIA_BONUS[l], 0) - META_BONUS;
   return { nivel: folga >= 0 ? 1 : 2, folga };
-}
-
-// Melhor lugar para os números desta jogada: nunca onde perde o bônus; se
-// alguma casa garante o bônus, ela; senão a coluna preferida (Seco, descida
-// e subida, Desordem); depois o menor risco para o bônus, o que fica mais
-// perto da referência da linha e mais pontos.
-function sugestaoDeNumero(qtd) {
-  let melhor = null;
-  for (let face = 1; face <= 6; face++) {
-    if (!qtd[face]) continue;
-    const linha = face - 1;
-    const valor = face * qtd[face];
-    for (const col of colunasLivres(linha, valor)) {
-      const { nivel, folga } = riscoParaOBonus(linha, col, valor);
-      const nota = [nivel === 3 ? 1 : 0, nivel === -1 ? 0 : 1, PRIORIDADE_COLUNA[col], // menor é melhor
-        nivel, -folga, REFERENCIA_BONUS[linha] - valor, -valor];
-      const menor = melhor && nota.findIndex((n, i) => n !== melhor.nota[i]);
-      if (!melhor || (menor >= 0 && nota[menor] < melhor.nota[menor])) {
-        melhor = { face, valor, col, nota, garante: nivel === -1 };
-      }
-    }
-  }
-  return melhor;
 }
 
 // ---------- dados em 3D ----------
@@ -4711,7 +4633,7 @@ function desenharDados(rolando = []) {
         : "3ª jogada: agora é anotar na tabela.";
     if (mesa.jogada < 3) rotular(botao, "dado", `Rolar (${mesa.jogada + 1}ª)`);
     else botao.textContent = "Fim da vez";
-    valem.textContent = rolando.length ? "" : oQueValem(mesa.valores);
+    valem.textContent = rolando.length ? "" : `Soma dos dados: ${mesa.valores.reduce((a, b) => a + b, 0)}`;
   }
   botao.disabled = mesa.jogada >= 3 || rolandoDados || mesa.segurados.every(Boolean);
 
@@ -4728,7 +4650,7 @@ function desenharDados(rolando = []) {
   botao.className = fim ? "" : "principal";
   botao.hidden = fim && !marcar.hidden;
 
-  // a dica (ou o botão "Ver dica"), em cima do "o que vale"
+  // a dica (ou o botão "Ver dica"), em cima da soma dos dados
   if (dicaDisponivel() && !rolando.length) desenharDica();
   else document.getElementById("dados-dica").hidden = true;
 }

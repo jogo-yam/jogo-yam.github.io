@@ -1,4 +1,4 @@
-// Dados virtuais: o que cada jogada vale, a sugestão de número e as regras de rolar/segurar.
+// Dados virtuais: o que cada jogada vale, onde dá para marcar e as regras de rolar/segurar.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { carregarApp, igual } = require("./carregar-app.js");
@@ -6,107 +6,19 @@ const { carregarApp, igual } = require("./carregar-app.js");
 const { app, rodar } = carregarApp();
 // mesa na jogada pedida (1ª por padrão) e tabela (state) do jeito pedido
 const naTabela = (valores = {}, jogada = 1) => rodar(`mesa.jogada = ${jogada}; state = ${JSON.stringify(valores)}`);
-// combinações da 1ª linha, sem a coluna sugerida (a última linha é sempre a soma)
-const itens = dados => app.oQueValem(dados).split("\n").slice(0, -1).join(" · ").split(" · ").filter(Boolean)
-  .map(item => item.split(",")[0]);
-
-test("cinco 6: YAM 80 e a soma (não é Quadra nem Full)", () => {
-  naTabela();
-  igual(app.oQueValem([6, 6, 6, 6, 6]), "YAM 80, na coluna S\nSoma dos dados: 30");
-});
-
-test("quatro iguais: Quadra", () => {
-  naTabela();
-  assert.ok(itens([5, 5, 2, 5, 5]).includes("Q 40"));
-  assert.ok(!itens([5, 5, 2, 5, 5]).some(i => i.startsWith("YAM")));
-});
-
-test("trinca + par: Full", () => {
-  naTabela();
-  assert.ok(itens([3, 5, 3, 5, 3]).includes("F 49"));
-});
-
-test("sequências, em qualquer ordem", () => {
-  naTabela();
-  assert.ok(itens([3, 1, 5, 2, 4]).includes("S- 50"));
-  assert.ok(itens([6, 2, 4, 3, 5]).includes("S+ 60"));
-  assert.ok(!itens([1, 2, 3, 4, 6]).some(i => i.startsWith("S")));
-});
-
-// ---------- sem combinação para marcar: sugestão de número ----------
-
-test("sem combinação: sugere o número com menor risco para o bônus", () => {
-  naTabela({}, 2);
-  // um 1 fica só 1 abaixo da referência (2); os outros ficam bem mais
-  igual(app.oQueValem([1, 2, 3, 4, 6]), "Um 1 → 1, na descida (↓)\nSoma dos dados: 16");
-  // três 6 = a referência (18); a descida está no 1, então vai na D
-  igual(app.oQueValem([6, 6, 6, 2, 4]), "Três 6 → 18, na coluna D\nSoma dos dados: 24");
-});
-
-test("sugestão que garante o bônus avisa", () => {
-  naTabela({ "0-2": "3", "1-2": "6", "2-2": "9", "3-2": "12", "4-2": "20" }); // D: 50, falta o 6
-  igual(app.oQueValem([6, 6, 6, 1, 3]), "Três 6 → 18, na coluna D (garante o bônus)\nSoma dos dados: 22");
-});
-
-test("prioridade das colunas: Seco na 1ª jogada, depois descida e subida, por último a Desordem", () => {
-  naTabela({}, 1);
-  igual(app.oQueValem([3, 3, 5, 3, 5]), "F 49, na coluna S\nSoma dos dados: 19");
-  igual(app.oQueValem([1, 2, 3, 4, 6]), "Um 1 → 1, na coluna S\nSoma dos dados: 16");
-  naTabela({}, 2);
-  igual(app.oQueValem([3, 3, 5, 3, 5]), "F 49, na coluna D\nSoma dos dados: 19", "descida ainda no 1: só na D");
-  // descida chegou no F: vai na descida, não na D
-  const ateOF = {};
-  for (const l of [0, 1, 2, 3, 4, 5, 9]) ateOF[`${l}-0`] = "0";
-  naTabela(ateOF, 2);
-  igual(app.oQueValem([3, 3, 5, 3, 5]), "F 49, na descida (↓)\nSoma dos dados: 19");
-  // D com bônus garantido e a descida no 1: o 1 vai na descida, não na D
-  naTabela({ "0-2": "5", "1-2": "10", "2-2": "15", "3-2": "20", "4-2": "25" }, 2);
-  igual(app.oQueValem([6, 1, 2, 3, 4]), "Um 1 → 1, na descida (↓)\nSoma dos dados: 16");
-});
-
-test("combinação sem casa livre não aparece; vira sugestão de número", () => {
-  naTabela({ "10-0": "49", "10-1": "49", "10-2": "49", "10-3": "49" }, 2); // Full todo preenchido
-  igual(app.oQueValem([3, 3, 3, 5, 5]), "Três 3 → 9, na coluna D\nSoma dos dados: 19");
-});
-
-test("a coluna S (Seco) só vale na 1ª jogada", () => {
-  const soSobraS = {};
-  for (const col of [0, 1, 2]) for (let l = 0; l <= 5; l++) soSobraS[`${l}-${col}`] = "0";
-  naTabela(soSobraS, 1);
-  igual(app.oQueValem([6, 6, 6, 2, 4]), "Três 6 → 18, na coluna S\nSoma dos dados: 24");
-  naTabela(soSobraS, 2);
-  igual(app.oQueValem([6, 6, 6, 2, 4]), "Soma dos dados: 24");
-});
-
 // Para TODAS as 7.776 jogadas possíveis, com a tabela vazia e no meio de um
-// jogo: tudo o que a janela dos dados mostra pode mesmo ser marcado.
-test("o que os dados mostram sempre pode ser marcado na tabela", () => {
-  const linhaDa = { YAM: 15, Q: 9, F: 10, "S-": 11, "S+": 12 };
-  const QUANTOS = { Um: 1, Dois: 2, "Três": 3 };
+// jogo: toda casa que o Marcar destaca pode mesmo ser marcada com aquele valor.
+test("o que o Marcar destaca sempre pode ser marcado na tabela", () => {
   const meioDoJogo = { "0-0": "2", "1-0": "4", "2-0": "6", "0-2": "3", "5-2": "12", "10-2": "49", "15-3": "0", "4-3": "20" };
-  const sugestaoRe = /^(Um|Dois|Três) (\d) → (\d+), na (.+?)( \(garante o bônus\))?$/;
   for (const tabela of [{}, meioDoJogo]) {
-    naTabela(tabela);
-    const livres = (linha, valor) => JSON.parse(JSON.stringify(app.colunasLivres(linha, valor)));
-    for (let n = 0; n < 6 ** 5; n++) {
-      const dados = [0, 1, 2, 3, 4].map(i => 1 + Math.floor(n / 6 ** i) % 6);
-      const linhas = app.oQueValem(dados).split("\n");
-      const soma = Number(linhas.pop().replace("Soma dos dados: ", ""));
-      assert.equal(soma, dados.reduce((a, b) => a + b, 0));
-      if (!linhas.length) continue;
-      const sugestao = linhas[0].match(sugestaoRe);
-      if (sugestao) {
-        const face = Number(sugestao[2]);
-        const valor = Number(sugestao[3]);
-        assert.equal(dados.filter(d => d === face).length, QUANTOS[sugestao[1]], `${dados}: ${linhas[0]}`);
-        assert.equal(valor, face * QUANTOS[sugestao[1]]);
-        const col = app.NOMES_COLUNAS.indexOf(sugestao[4]);
-        assert.ok(livres(face - 1, valor).includes(col), `${dados}: ${linhas[0]}`);
-      } else {
-        for (const item of linhas[0].split(" · ")) {
-          const [, nome, valor, coluna] = item.match(/^(\S+) (\d+), na (.+)$/);
-          const col = app.NOMES_COLUNAS.indexOf(coluna);
-          assert.ok(livres(linhaDa[nome], Number(valor)).includes(col), `${dados}: ${item}`);
+    for (const jogada of [1, 2]) {
+      naTabela(tabela, jogada);
+      for (let n = 0; n < 6 ** 5; n++) {
+        const dados = [0, 1, 2, 3, 4].map(i => 1 + Math.floor(n / 6 ** i) % 6);
+        const casas = JSON.parse(JSON.stringify(app.casasParaMarcar(dados)));
+        for (const [chave, valor] of Object.entries(casas)) {
+          assert.equal(app.validar(chave, String(valor)), null, `${dados}: ${chave} = ${valor}`);
+          if (chave.endsWith("-3")) assert.equal(jogada, 1, `${dados}: a S só na 1ª jogada`);
         }
       }
     }
