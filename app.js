@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 160;
+const VERSAO = 161;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -3173,6 +3173,111 @@ function mostrarUsuario() {
   document.getElementById("explica-codigo").hidden = !u;
   document.getElementById("link-recuperar").hidden = !!u;
   if (u) document.getElementById("codigo-valor").textContent = u.codigo;
+  // entrar também com email (precisa do familia.js, que sabe se este aparelho já entra com email)
+  const email = u && emailLiberado() && window.familia && familia.emailDaConta ? familia.emailDaConta() : undefined;
+  document.getElementById("botao-cadastrar-email").hidden = email !== null;
+  document.getElementById("email-ligado").hidden = typeof email !== "string";
+  if (typeof email === "string") document.getElementById("email-valor").textContent = email;
+}
+
+// ---------- entrar com email e senha ----------
+// Por cima do nome de usuário + código (familia.js). Por enquanto só aparece
+// para quem está testando: a identidade do Davi, ou quem abriu o app com
+// ?email no endereço (fica guardado neste aparelho).
+// (sem const de fora: mostrarUsuario pode rodar antes desta parte do arquivo)
+try { if (new URLSearchParams(location.search).has("email")) localStorage.setItem("yam-email-teste", "1"); } catch {}
+function emailLiberado() {
+  const u = lerUsuario();
+  if (u && ["jccace4a24879d6d1d66aa2f3"].includes(u.id)) return true;
+  try { return localStorage.getItem("yam-email-teste") === "1"; } catch { return false; }
+}
+
+const pareceEmail = texto => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(texto);
+let modoEmail = "entrar";
+
+// modo: "cadastrar" (em Mais, quem tem nome de usuário) ou "entrar" (outro aparelho)
+function abrirEmail(modo) {
+  modoEmail = modo;
+  const cadastrar = modo === "cadastrar";
+  const porCima = !document.getElementById("boas-vindas").hidden;
+  fecharRecuperar();
+  document.getElementById("email-titulo").textContent = cadastrar ? "Entrar também com email" : "Entrar com email";
+  document.getElementById("email-dica").textContent = cadastrar
+    ? "Se trocar de aparelho ou perder o código, você entra com o email e a senha, e seu nome e suas partidas voltam. O código continua valendo."
+    : "Use o email e a senha que você cadastrou em Mais, no outro aparelho: seu nome e suas partidas voltam.";
+  document.getElementById("email-senha").setAttribute("autocomplete", cadastrar ? "new-password" : "current-password");
+  document.getElementById("email-confirmar").textContent = cadastrar ? "Cadastrar" : "Entrar";
+  document.getElementById("email-esqueci").hidden = cadastrar;
+  document.getElementById("email-campo").value = "";
+  document.getElementById("email-senha").value = "";
+  document.getElementById("email-erro").textContent = "";
+  const janela = document.getElementById("janela-email");
+  janela.classList.toggle("por-cima", porCima);
+  janela.hidden = false;
+  document.getElementById("email-campo").focus();
+}
+
+function fecharEmail() {
+  const janela = document.getElementById("janela-email");
+  janela.hidden = true;
+  janela.classList.remove("por-cima");
+}
+
+async function confirmarEmail(evento) {
+  evento.preventDefault();
+  const email = document.getElementById("email-campo").value.trim();
+  const senha = document.getElementById("email-senha").value;
+  const erro = document.getElementById("email-erro");
+  if (!pareceEmail(email)) { erro.textContent = "Digite seu email."; return; }
+  if (senha.length < 6) { erro.textContent = "A senha precisa ter pelo menos 6 letras ou números."; return; }
+  if (!window.familia) { erro.textContent = "Precisa de internet. Confira a conexão e tente de novo."; return; }
+  const botao = document.getElementById("email-confirmar");
+  botao.disabled = true;
+  erro.textContent = modoEmail === "cadastrar" ? "Cadastrando…" : "Entrando…";
+  try {
+    if (modoEmail === "cadastrar") {
+      await familia.cadastrarEmail(email, senha);
+      fecharEmail();
+      mostrarUsuario();
+      avisar("Em outro aparelho, toque em \"Já tem nome de usuário?\" e depois em Entrar com email e senha. O código continua valendo.", "Email cadastrado!");
+    } else {
+      const chegaram = await familia.entrarComEmail(email, senha);
+      const nasBoasVindas = !document.getElementById("boas-vindas").hidden;
+      fecharEmail();
+      await depoisDeRecuperar(chegaram, nasBoasVindas);
+    }
+  } catch (e) {
+    erro.textContent = e.message;
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+async function esqueciSenha() {
+  const email = document.getElementById("email-campo").value.trim();
+  const erro = document.getElementById("email-erro");
+  if (!pareceEmail(email)) { erro.textContent = "Digite o email cadastrado e toque de novo em Esqueci a senha."; return; }
+  if (!window.familia) { erro.textContent = "Precisa de internet. Confira a conexão e tente de novo."; return; }
+  erro.textContent = "Mandando o link…";
+  try {
+    await familia.esqueciASenha(email);
+    erro.textContent = "Se esse email está cadastrado, chegou nele um link para criar uma senha nova (olhe também o spam).";
+  } catch (e) {
+    erro.textContent = e.message;
+  }
+}
+
+// Em Mais, quem já entra com email: o link para criar uma senha nova vai para o email.
+async function mudarSenha() {
+  const email = window.familia && familia.emailDaConta ? familia.emailDaConta() : null;
+  if (!email) return;
+  if (!await confirmar("Mudar a senha?", `Vamos mandar para ${email} um link para criar uma senha nova.`, "Mandar o link")) return;
+  try {
+    await familia.esqueciASenha(email);
+    avisar("Olhe seu email (e o spam) e toque no link para criar a senha nova.", "Link enviado");
+  } catch (e) {
+    avisar(e.message, "Não deu para mandar o link");
+  }
 }
 
 // Excluir a conta: tudo do nome de usuário sai da nuvem (familia.excluirConta).
@@ -3251,6 +3356,7 @@ function abrirRecuperar(nome = "") {
   document.getElementById("recuperar-nome").value = String(nome || "").trim();
   document.getElementById("recuperar-codigo").value = "";
   document.getElementById("recuperar-erro").textContent = "";
+  document.getElementById("recuperar-com-email").hidden = !emailLiberado();
   document.getElementById("janela-recuperar").hidden = false;
   document.getElementById(nome ? "recuperar-codigo" : "recuperar-nome").focus();
 }
@@ -3265,6 +3371,21 @@ function fecharRecuperar() {
 function recuperarNasBoasVindas() {
   abrirRecuperar(document.getElementById("bv-nome").value);
   document.getElementById("janela-recuperar").classList.add("por-cima");
+}
+
+// O nome voltou (pelo código ou pelo email): conta quantas partidas chegaram.
+async function depoisDeRecuperar(chegaram, nasBoasVindas) {
+  const texto = `Agora você é ${lerUsuario().nome} neste aparelho. ` + (
+    chegaram > 0 ? `${chegaram} partida${chegaram === 1 ? "" : "s"} do seu histórico ${chegaram === 1 ? "voltou" : "voltaram"}.`
+    : chegaram === 0 ? "Daqui para a frente, suas partidas ficam guardadas com seu nome."
+    : "Suas partidas chegam assim que a internet ajudar.");
+  if (!nasBoasVindas) {
+    avisar(texto, "Nome recuperado!");
+    return;
+  }
+  fecharBoasVindas(false);
+  await avisar(texto, `Que bom te ver de novo, ${lerUsuario().nome}!`);
+  if (deveMostrarGuiaInstalar()) abrirInstalar(true);
 }
 
 async function recuperarNome(evento) {
@@ -3282,17 +3403,7 @@ async function recuperarNome(evento) {
     const chegaram = await familia.recuperar(nome, codigo);
     const nasBoasVindas = !document.getElementById("boas-vindas").hidden;
     fecharRecuperar();
-    const texto = `Agora você é ${lerUsuario().nome} neste aparelho. ` + (
-      chegaram > 0 ? `${chegaram} partida${chegaram === 1 ? "" : "s"} do seu histórico ${chegaram === 1 ? "voltou" : "voltaram"}.`
-      : chegaram === 0 ? "Daqui para a frente, suas partidas ficam guardadas com seu nome."
-      : "Suas partidas chegam assim que a internet ajudar.");
-    if (!nasBoasVindas) {
-      avisar(texto, "Nome recuperado!");
-      return;
-    }
-    fecharBoasVindas(false);
-    await avisar(texto, `Que bom te ver de novo, ${lerUsuario().nome}!`);
-    if (deveMostrarGuiaInstalar()) abrirInstalar(true);
+    await depoisDeRecuperar(chegaram, nasBoasVindas);
   } catch (e) {
     erro.textContent = e.message;
   } finally {
@@ -6056,6 +6167,7 @@ const FECHAR_COM_ESC = [
   ["vez-reacoes", () => window.familia && familia.alternarReacoes(false)],
   ["janela-chat", () => window.familia && familia.fecharChat()],
   ["janela-recuperar", () => fecharRecuperar()],
+  ["janela-email", () => fecharEmail()],
   ["janela-foto", () => fecharRecorte()],
   ["janela-nome", () => fecharJanelaNome()],
   ["janela-instalar", () => fecharInstalar()],

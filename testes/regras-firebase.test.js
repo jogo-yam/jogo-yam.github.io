@@ -339,6 +339,19 @@ test("regras: presença parada há mais de 30 dias, qualquer um com login apaga 
   assert.equal(await apagar("uidServidor", "presenca/jpa/novo"), "negado");
 });
 
+test("regras: conta com email — só a própria conta lê e grava, e só com o nome de que é dona", { skip: pular }, async () => {
+  await gravar("admin", "usuarios/lu", { dono: "uidLu", segredo: "7".repeat(64), nome: "Lu", id: "jlu" });
+  const conta = { chave: "lu", nome: "Lu", codigo: "1234-5678", id: "jlu" };
+  assert.equal(await gravar("uidLu", "contas/uidLu", conta), "ok");
+  assert.equal(await ler("uidLu", "contas/uidLu/codigo"), "1234-5678");
+  assert.equal(await ler("uidZe", "contas/uidLu"), "negado", "a conta dos outros não se lê");
+  assert.equal(await gravar("uidZe", "contas/uidLu", conta), "negado", "nem se grava");
+  assert.equal(await gravar("uidZe", "contas/uidZe", conta), "negado", "só com o nome de que é dona");
+  assert.equal(await gravar("uidLu", "contas/uidLu", { ...conta, codigo: "12345678" }), "negado", "código no formato 0000-0000");
+  assert.equal(await gravar("uidLu", "contas/uidLu", { ...conta, senha: "x" }), "negado", "nada além do combinado");
+  assert.equal(await apagar("uidLu", "contas/uidLu"), "ok");
+});
+
 test("regras: desafio — só o dono cria, para amigos; cada um grava o próprio resultado uma vez", { skip: pular }, async () => {
   await gravar("admin", "usuarios/ra", { dono: "uidRa", segredo: "8".repeat(64), nome: "Ra", id: "jra" });
   await gravar("admin", "identidades/jra", { nome: "Ra", chave: "ra" });

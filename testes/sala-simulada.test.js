@@ -852,6 +852,61 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   assert.equal(JSON.parse(desafioDe(ana, codigo)).podio.terminaram.length, 2, "o pódio continua no histórico");
 });
 
+test("conta com email: cadastrar num aparelho e entrar com o email no outro traz o nome, o código e as partidas", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  ana.rodar(`historico = [{ id: 1700000000000, data: "2023-11-14T22:13:20.000Z", total: 812, valores: { "0-0": "3" } }]; salvarHistorico()`);
+  await ana.familia("sincronizarHistorico()");
+
+  // sem nome de usuário não dá para cadastrar; com, o email fica ligado à mesma conta (o mesmo uid)
+  await assert.rejects(ana.familia('cadastrarEmail("ana@exemplo.com", "123")'), /pelo menos 6/);
+  assert.equal(await ana.familia('cadastrarEmail("ana@exemplo.com", "senha-da-ana")'), "ana@exemplo.com");
+  assert.equal(ana.familia("emailDaConta()"), "ana@exemplo.com");
+  assert.equal(ana.familia("auth.currentUser.uid"), "uidAna", "a conta é a mesma: nada muda de dono");
+  assert.deepEqual(banco.ler("contas/uidAna"), { chave: "ana", nome: "Ana", codigo: "1234-5678", id: "jana" });
+  assert.equal(banco.ler("usuarios/ana/dono"), "uidAna");
+  await assert.rejects(ana.familia('cadastrarEmail("ana@exemplo.com", "senha-da-ana")'), /já entra com email/);
+
+  // outro aparelho, sem nada: senha errada não entra; a certa traz tudo de volta
+  const novo = celular(banco, "uidNovo", "");
+  await assert.rejects(novo.familia('entrarComEmail("ana@exemplo.com", "errada")'), /não confere/);
+  assert.equal(novo.rodar("lerUsuario()"), null, "senha errada não muda nada");
+  const chegaram = await novo.familia('entrarComEmail("ana@exemplo.com", "senha-da-ana")');
+  assert.equal(chegaram, 1, "a partida voltou");
+  const u = JSON.parse(novo.rodar("JSON.stringify(lerUsuario())"));
+  assert.deepEqual([u.nome, u.chave, u.codigo, u.id], ["Ana", "ana", "1234-5678", "jana"]);
+  assert.equal(novo.rodar("historico.length"), 1);
+  assert.equal(banco.ler("usuarios/ana/dono"), "uidAna", "a mesma conta de antes");
+
+  // o mesmo email em outra pessoa: recusado
+  const bia = celular(banco, "uidBia", "Bia");
+  comId(banco, bia, "jbia");
+  await assert.rejects(bia.familia('cadastrarEmail("ana@exemplo.com", "outra-senha")'), /já está cadastrado/);
+  assert.equal(banco.ler("contas/uidBia"), null);
+
+  // esqueci a senha: o link vai para o email
+  await novo.familia('esqueciASenha("ana@exemplo.com")');
+  assert.deepEqual(banco.linksDeSenha, ["ana@exemplo.com"]);
+});
+
+test("conta com email: quem trocou de nome em outro aparelho entra com o email e já vem com o nome novo", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  await ana.familia("sincronizarHistorico()");
+  await ana.familia('cadastrarEmail("ana@exemplo.com", "senha-da-ana")');
+  // (como o trocarNome faz noutro aparelho: a identidade, o nome novo e o perfil do cofre do histórico)
+  const cofre = await ana.familia('cofreDe("jana", "1234-5678")');
+  banco.gravar("uidAna", { "identidades/jana": { nome: "Ana Lu", chave: "ana lu" }, "usuarios/ana lu": { dono: "uidAna", nome: "Ana Lu", id: "jana" },
+    [`historicos/${cofre}/perfil/nome`]: "Ana Lu", [`historicos/${cofre}/perfil/chave`]: "ana lu" });
+  const outro = celular(banco, "uidOutro", "");
+  await outro.familia('entrarComEmail("ana@exemplo.com", "senha-da-ana")');
+  assert.equal(JSON.parse(outro.rodar("JSON.stringify(lerUsuario())")).nome, "Ana Lu");
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(banco.ler("contas/uidAna/nome"), "Ana Lu", "a conta guarda o nome de agora");
+});
+
 test("app: os dados do desafio só dependem da semente, da vez, da jogada e do dado", () => {
   const banco = new Banco();
   const ana = celular(banco, "uidAna", "Ana");

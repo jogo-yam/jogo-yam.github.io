@@ -73,6 +73,8 @@ class Banco {
     this.ouvintes = new Set();
     this.aoCair = new Map(); // uid -> Map(caminho -> gravação do onDisconnect)
     this.recusadas = [];
+    this.emails = new Map(); // login com email: email -> { senha, uid } (o mesmo para todos os celulares)
+    this.linksDeSenha = [];  // emails que pediram "esqueci a senha"
   }
 
   ler(caminho) { return copia(pegar(this.arvore, caminho)); }
@@ -146,8 +148,10 @@ class Banco {
   // As funções do Firebase que o familia.js usa, para o celular `uid`.
   firebaseDe(uid) {
     const banco = this;
-    const usuario = { uid, getIdToken: async () => `token-${uid}` };
+    const usuario = { uid, getIdToken: async () => `token-${uid}`, providerData: [] };
     const auth = { currentUser: usuario };
+    const erroDeLogin = codigo => Object.assign(new Error(codigo), { code: codigo });
+    const comEmail = (u, email) => Object.assign(u, { email, providerData: [{ providerId: "password", email }] });
     const caminhoDe = r => partes(r.caminho).join("/");
     const comoUpdate = (r, valores) => {
       const mudancas = {};
@@ -157,7 +161,29 @@ class Banco {
     const fb = {
       initializeApp: () => ({}),
       getAuth: () => auth,
-      signInAnonymously: async () => ({ user: usuario }),
+      signInAnonymously: async () => {
+        if (!auth.currentUser) auth.currentUser = { uid: `${uid}-anonimo`, getIdToken: async () => `token-${uid}`, providerData: [] };
+        return { user: auth.currentUser };
+      },
+      // login com email: liga o email à conta anônima (o mesmo uid) ou entra na conta de outro aparelho
+      EmailAuthProvider: { credential: (email, senha) => ({ email, senha }) },
+      linkWithCredential: async (user, cred) => {
+        if (banco.emails.has(cred.email)) throw erroDeLogin("auth/email-already-in-use");
+        if (String(cred.senha).length < 6) throw erroDeLogin("auth/weak-password");
+        banco.emails.set(cred.email, { senha: cred.senha, uid: user.uid });
+        return { user: comEmail(user, cred.email) };
+      },
+      signInWithEmailAndPassword: async (_, email, senha) => {
+        const c = banco.emails.get(email);
+        if (!c || c.senha !== senha) throw erroDeLogin("auth/invalid-credential");
+        auth.currentUser = comEmail({ uid: c.uid, getIdToken: async () => `token-${c.uid}` }, email);
+        return { user: auth.currentUser };
+      },
+      sendPasswordResetEmail: async (_, email) => { banco.linksDeSenha.push(email); },
+      deleteUser: async user => {
+        for (const [email, c] of banco.emails) if (c.uid === user.uid) banco.emails.delete(email);
+        auth.currentUser = null;
+      },
       onAuthStateChanged: (_, cb) => { Promise.resolve().then(() => cb(usuario)); return () => {}; },
       getDatabase: () => ({}),
       ref: (_, caminho = "") => ({ caminho: String(caminho) }),
@@ -215,7 +241,8 @@ class Banco {
 function fonteDoFamilia() {
   const fonte = lerArquivo("familia.js").replace(/^import\s*\{[^}]*\}\s*from\s*"[^"]+";\s*$/gm, "");
   if (/^import /m.test(fonte)) throw new Error("sobrou import no familia.js");
-  const nomes = ["initializeApp", "getAuth", "signInAnonymously", "onAuthStateChanged", "getDatabase", "ref", "get", "set",
+  const nomes = ["initializeApp", "getAuth", "signInAnonymously", "onAuthStateChanged", "EmailAuthProvider", "linkWithCredential",
+    "signInWithEmailAndPassword", "sendPasswordResetEmail", "deleteUser", "getDatabase", "ref", "get", "set",
     "update", "remove", "onValue", "onDisconnect", "runTransaction", "serverTimestamp",
     "query", "orderByChild", "startAt", "endAt", "limitToFirst"];
   // (o app.js tem funções com alguns desses nomes: por isso vêm como parâmetros)

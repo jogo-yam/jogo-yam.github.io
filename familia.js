@@ -1,9 +1,12 @@
 // Partida em família: cada um joga no próprio celular e os placares só
 // aparecem para todos quando o último jogador termina (pódio).
-// Usa Firebase (login anônimo + Realtime Database).
+// Usa Firebase (login anônimo, ou com email e senha ligados a ele, + Realtime Database).
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getAuth, signInAnonymously, onAuthStateChanged, EmailAuthProvider, linkWithCredential,
+  signInWithEmailAndPassword, sendPasswordResetEmail, deleteUser
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getDatabase, ref, get, set, update, remove, onValue, onDisconnect, runTransaction, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -551,6 +554,107 @@ async function trocarNome(novo) {
   }
   guardarUsuario({ ...antigo, ...u });
   historicoMudou();
+  guardarConta().catch(() => {});
+}
+
+// ---------- entrar com email e senha ----------
+// Opcional, por cima do nome de usuário + código (que continua valendo). O
+// email fica ligado à conta do Firebase que já está neste aparelho (o mesmo
+// uid: nada muda de dono nem de lugar) e contas/<uid> = { chave, nome, codigo,
+// id } guarda o nome e o código, que só essa conta lê. Em outro aparelho,
+// entrar com o email traz o nome e o código e faz a mesma recuperação do
+// código (recuperar). Esqueceu a senha: o Firebase manda um link por email.
+
+function emailDaConta() {
+  const user = auth.currentUser;
+  const p = user && (user.providerData || []).find(x => x && x.providerId === "password");
+  return p ? p.email || user.email || "" : null;
+}
+
+// Guarda (ou atualiza) o nome e o código na conta com email deste aparelho.
+async function guardarConta() {
+  const u = lerUsuario();
+  if (!u || !auth.currentUser || emailDaConta() === null) return false;
+  await comLimite(set(ref(db, `contas/${auth.currentUser.uid}`), {
+    chave: u.chave, nome: u.nome, codigo: u.codigo, ...(u.id ? { id: u.id } : {})
+  }), 8000);
+  return true;
+}
+
+function erroDoEmail(e) {
+  const c = String((e && (e.code || e.message)) || e);
+  if (/invalid-email|missing-email/.test(c)) return "Esse email não parece certo. Confira e tente de novo.";
+  if (/weak-password|missing-password/.test(c)) return "A senha precisa ter pelo menos 6 letras ou números.";
+  if (/email-already-in-use|credential-already-in-use/.test(c)) {
+    return "Esse email já está cadastrado no YAM (talvez por você, em outro aparelho). Se for seu, ele já vale para entrar: não precisa cadastrar de novo.";
+  }
+  if (/wrong-password|invalid-credential|invalid-login-credentials|user-not-found/.test(c)) {
+    return "Email ou senha não confere. Confira e tente de novo, ou toque em Esqueci a senha.";
+  }
+  if (/too-many-requests/.test(c)) return "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.";
+  if (/operation-not-allowed|admin-restricted/.test(c)) return "O login com email ainda não está ligado no servidor do YAM.";
+  if (/provider-already-linked/.test(c)) return "Este aparelho já entra com email.";
+  if (/user-disabled/.test(c)) return "Essa conta foi desativada.";
+  return mensagemDeErro(e);
+}
+
+// Liga o email e a senha à conta deste aparelho (com nome de usuário).
+async function cadastrarEmail(email, senha) {
+  const local = lerUsuario();
+  if (!local) throw new Error("Primeiro escolha seu nome de usuário.");
+  if (emailDaConta() !== null) throw new Error(erroDoEmail("provider-already-linked"));
+  const user = await usuario();
+  await precisaDeConexao();
+  await garantirUsuario(local.nome); // este aparelho é o dono do nome (as regras pedem para guardar a conta)
+  try {
+    await linkWithCredential(user, EmailAuthProvider.credential(String(email).trim(), String(senha)));
+  } catch (e) {
+    throw new Error(erroDoEmail(e));
+  }
+  try {
+    await guardarConta();
+  } catch {
+    // o email já vale; o nome e o código vão na próxima vez que o app abrir com internet
+  }
+  mostrarUsuario();
+  return emailDaConta();
+}
+
+// Outro aparelho: entra com o email e a senha, e o nome e o código voltam
+// (pelo mesmo caminho do "Recuperar com o código"). Devolve quantas partidas chegaram.
+async function entrarComEmail(email, senha) {
+  await precisaDeConexao();
+  let user;
+  try {
+    user = (await signInWithEmailAndPassword(auth, String(email).trim(), String(senha))).user;
+  } catch (e) {
+    throw new Error(erroDoEmail(e));
+  }
+  const conta = (await comLimite(lerDoBanco(`contas/${user.uid}`), 8000)).val();
+  if (!conta || typeof conta.nome !== "string" || typeof conta.codigo !== "string") {
+    throw new Error("Esse email ainda não tem nome de usuário guardado. Entre com o nome e o código, e cadastre o email de novo em Mais.");
+  }
+  // quem trocou de nome em outro aparelho: o nome de agora vem da identidade (o código é o mesmo)
+  let nome = conta.nome;
+  if (typeof conta.id === "string") {
+    try {
+      const ident = (await comLimite(lerDoBanco(`identidades/${conta.id}`), 8000)).val();
+      if (ident && typeof ident.nome === "string" && ident.nome) nome = ident.nome;
+    } catch {}
+  }
+  const chegaram = await recuperar(nome, conta.codigo);
+  guardarConta().catch(() => {}); // (com o nome de agora)
+  mostrarUsuario();
+  return chegaram;
+}
+
+async function esqueciASenha(email) {
+  auth.languageCode = "pt-BR";
+  try {
+    await sendPasswordResetEmail(auth, String(email).trim());
+  } catch (e) {
+    throw new Error(erroDoEmail(e));
+  }
 }
 
 // ---------- histórico na nuvem ----------
@@ -1227,8 +1331,13 @@ async function lerAmigos() {
 }
 
 // Ouve a minha lista de amigos e os pedidos que chegam (com o app aberto).
+let contaConferida = false;
 function escutarAmizades() {
   publicarPresenca();
+  if (!contaConferida && auth.currentUser && lerUsuario() && emailDaConta() !== null) {
+    contaConferida = true;
+    guardarConta().catch(() => { contaConferida = false; });
+  }
   const id = minhaIdentidade();
   if (id === amizadesDe || !auth.currentUser) return;
   if (Date.now() - amizadesFalharamEm < 5 * 60 * 1000) return;
@@ -1605,7 +1714,8 @@ async function excluirConta() {
   const filhos = async caminho => {
     try { return Object.keys((await comLimite(lerDoBanco(caminho), 8000)).val() || {}); } catch { return []; }
   };
-  const apagar = { [`usuarios/${u.chave}`]: null, [`ranking/${u.chave}`]: null };
+  const apagar = { [`usuarios/${u.chave}`]: null, [`ranking/${u.chave}`]: null,
+    ...(emailDaConta() !== null ? { [`contas/${auth.currentUser.uid}`]: null } : {}) };
   const cofres = [await cofreAntigoDe(u.chave, u.codigo), ...(u.id ? [await cofreDe(u.id, u.codigo)] : [])];
   for (const cofre of cofres) for (const k of await filhos(`historicos/${cofre}`)) apagar[`historicos/${cofre}/${k}`] = null;
   if (u.id) {
@@ -1633,6 +1743,12 @@ async function excluirConta() {
   } catch {}
   bloqueadosAgora = {};
   guardarUsuario(null);
+  // com email: o login também sai (o email fica livre); o aparelho volta a ser anônimo
+  if (emailDaConta() !== null) {
+    try { await deleteUser(auth.currentUser); } catch {}
+    try { await usuario(); } catch {}
+    mostrarUsuario();
+  }
   escutarConvites();
   escutarAmizades();
   return true;
@@ -4013,12 +4129,15 @@ window.familia = {
   abrirAmigos, adicionarAmigo, amizadesMudaram, convidarOnline, excluirConta, opcoesDaPessoa,
   criarDesafio, jogarDesafio, resultadoDoDesafio, lerResultadosDoDesafio, textoDoDesafio, abrirPerfil, fecharPerfil,
   desenharDesafiosParaJogar, atualizarDesafiosDoHistorico,
+  emailDaConta, cadastrarEmail, entrarComEmail, esqueciASenha,
   jogadoresNaSala: () => (partida ? jogadoresDe(partida).filter(j => !dispensadosDe(partida)[j.uid]).length : 0),
   soDadosDoApp: () => !!(sessao && partida && !partida.revelada && !partida.encerrada && soDadosDaSala()),
   ativa: () => !!sessao,
   revelada: () => !!(partida && (partida.revelada || partida.encerrada))
 };
 
+// a tela Mais mostra se este aparelho entra com email (só se sabe depois do login)
+onAuthStateChanged(auth, () => { try { mostrarUsuario(); } catch {} });
 atualizarBarra();
 // histórico na nuvem: confere ao abrir (quem só tem nome ganha o nome de usuário)
 setTimeout(() => {

@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=160">
+  <link rel="manifest" href="manifest.json?v=161">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=160">
+  <link rel="stylesheet" href="style.css?v=161">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -415,6 +415,9 @@
       </div>
       <p id="explica-codigo" class="dica dica-codigo" hidden>Seu nome de usuário é só seu. Guarde o código: com ele você
         entra em outro aparelho (celular ou computador) com seu nome e todo o seu histórico.</p>
+      <button id="botao-cadastrar-email" class="linha-mais" onclick="abrirEmail('cadastrar')" hidden><svg class="icone" aria-hidden="true"><use href="#i-cadeado"/></svg>Entrar também com email e senha</button>
+      <p id="email-ligado" class="dica dica-codigo dica-email" hidden>Também entra com <strong id="email-valor"></strong> e a senha, em qualquer aparelho.
+        <button class="link" onclick="mudarSenha()">Mudar a senha</button></p>
       <button id="link-recuperar" class="link link-recuperar" onclick="abrirRecuperar()">Já tem nome de usuário? Recuperar com o código</button>
       <button id="botao-excluir-conta" class="link perigo link-excluir-conta" onclick="excluirMinhaConta()" hidden>Excluir minha conta</button>
       <div class="linha-tema">
@@ -598,7 +601,24 @@
     <input id="recuperar-codigo" type="text" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="0000-0000">
     <button id="recuperar-confirmar" type="submit" class="principal largo">Recuperar</button>
     <p id="recuperar-erro" class="familia-erro" role="alert"></p>
+    <button id="recuperar-com-email" type="button" class="link" onclick="abrirEmail('entrar')" hidden>Cadastrou um email? Entrar com email e senha</button>
     <button type="button" class="link" onclick="fecharRecuperar()">Cancelar</button>
+  </form>
+</div>
+
+<!-- Entrar com email e senha (por cima do nome de usuário + código) -->
+<div id="janela-email" class="janela" hidden>
+  <form class="janela-caixa" onsubmit="confirmarEmail(event)">
+    <h2 id="email-titulo">Entrar com email</h2>
+    <p id="email-dica" class="dica"></p>
+    <label class="rotulo-campo" for="email-campo">Email</label>
+    <input id="email-campo" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="voce@exemplo.com">
+    <label class="rotulo-campo" for="email-senha">Senha</label>
+    <input id="email-senha" type="password" autocomplete="current-password" placeholder="Pelo menos 6 letras ou números">
+    <button id="email-confirmar" type="submit" class="principal largo">Entrar</button>
+    <p id="email-erro" class="familia-erro" role="alert"></p>
+    <button id="email-esqueci" type="button" class="link" onclick="esqueciSenha()">Esqueci a senha</button>
+    <button type="button" class="link" onclick="fecharEmail()">Cancelar</button>
   </form>
 </div>
 
@@ -938,8 +958,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=160"></script>
-<script src="app.js?v=160"></script>
+<script src="dica.js?v=161"></script>
+<script src="app.js?v=161"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -953,7 +973,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=160"></script>
+<script type="module" src="familia.js?v=161"></script>
 
 <!-- Service Worker -->
 <script>

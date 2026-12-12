@@ -4327,3 +4327,7 @@ button.mais-pessoa {
 .perfil-numeros small { font-size: 11px; color: var(--texto-suave); }
 .perfil-dica { margin: 0 0 12px; font-size: 13px; }
 .caixa-perfil .fim-acoes button.mais-pessoa { flex: 0 0 auto; }
+
+/* entrar também com email (em Mais) */
+.dica-email .link { display: inline; min-height: 0; padding: 0 2px; font-size: inherit; }
+.dica-email strong { color: var(--texto); word-break: break-all; }

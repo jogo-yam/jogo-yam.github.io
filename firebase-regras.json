@@ -8,6 +8,18 @@
         ".validate": "newData.hasChildren(['dono', 'segredo', 'nome']) && newData.child('segredo').isString() && newData.child('segredo').val().length === 64 && newData.child('nome').isString() && newData.child('nome').val().length > 0 && newData.child('nome').val().length <= 20"
       }
     },
+    "contas": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['chave', 'nome', 'codigo']) && root.child('usuarios').child(newData.child('chave').val()).child('dono').val() === auth.uid",
+        "chave": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40" },
+        "nome": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+        "codigo": { ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{4}$/)" },
+        "id": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "$outro": { ".validate": false }
+      }
+    },
     "historicos": {
       "$cofre": {
         ".read": "auth != null && $cofre.matches(/^[0-9a-f]{64}$/)",
