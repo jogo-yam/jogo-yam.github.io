@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 162;
+const VERSAO = 163;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -3175,7 +3175,7 @@ function mostrarUsuario() {
   document.getElementById("link-recuperar").hidden = !!u;
   if (u) document.getElementById("codigo-valor").textContent = u.codigo;
   // entrar também com email (precisa do familia.js, que sabe se este aparelho já entra com email)
-  const email = u && emailLiberado() && window.familia && familia.emailDaConta ? familia.emailDaConta() : undefined;
+  const email = u && window.familia && familia.emailDaConta ? familia.emailDaConta() : undefined;
   document.getElementById("botao-cadastrar-email").hidden = email !== null;
   document.getElementById("email-ligado").hidden = typeof email !== "string";
   if (typeof email === "string") document.getElementById("email-valor").textContent = email;
@@ -3183,16 +3183,9 @@ function mostrarUsuario() {
 }
 
 // ---------- entrar com email e senha ----------
-// Por cima do nome de usuário + código (familia.js). Por enquanto só aparece
-// para quem está testando: a identidade do Davi, ou quem abriu o app com
-// ?email no endereço (fica guardado neste aparelho).
-// (sem const de fora: mostrarUsuario pode rodar antes desta parte do arquivo)
-try { if (new URLSearchParams(location.search).has("email")) localStorage.setItem("yam-email-teste", "1"); } catch {}
-function emailLiberado() {
-  const u = lerUsuario();
-  if (u && ["jccace4a24879d6d1d66aa2f3"].includes(u.id)) return true;
-  try { return localStorage.getItem("yam-email-teste") === "1"; } catch { return false; }
-}
+// Por cima do nome de usuário + código (familia.js): quem tem nome de usuário
+// cadastra em Mais; em outro aparelho, entra pela janela de recuperar.
+try { localStorage.removeItem("yam-email-teste"); } catch {} // (o sinal da fase de teste)
 
 const pareceEmail = texto => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(texto);
 let modoEmail = "entrar";
@@ -3386,7 +3379,6 @@ function abrirRecuperar(nome = "") {
   document.getElementById("recuperar-nome").value = String(nome || "").trim();
   document.getElementById("recuperar-codigo").value = "";
   document.getElementById("recuperar-erro").textContent = "";
-  document.getElementById("recuperar-com-email").hidden = !emailLiberado();
   document.getElementById("janela-recuperar").hidden = false;
   document.getElementById(nome ? "recuperar-codigo" : "recuperar-nome").focus();
 }
@@ -5086,10 +5078,10 @@ function mostrarPassoDoCodigo() {
   passo.hidden = appInstalado();
   // partes: texto comum e [texto em negrito]
   const partes = u && u.codigo
-    ? ["Abra o YAM pelo ícone novo e toque em ", ["Já tem nome de usuário? Entrar com o código"], ". Use o nome ",
+    ? ["Abra o YAM pelo ícone novo e toque em ", ["Já tem nome de usuário? Entrar"], ". Use o nome ",
        [u.nome], " e o código ", [u.codigo], ": assim seu histórico vai junto."]
     : ["Abra o YAM pelo ícone novo. Se você já jogou aqui no Safari, toque em ",
-       ["Já tem nome de usuário? Entrar com o código"], " (o código fica em Mais) para o histórico ir junto."];
+       ["Já tem nome de usuário? Entrar"], " (o código fica em Mais) para o histórico ir junto."];
   passo.replaceChildren(...partes.map(p => {
     if (!Array.isArray(p)) return document.createTextNode(p);
     const forte = document.createElement("strong");
@@ -5493,8 +5485,8 @@ if (typeof ResizeObserver === "function") {
 // Quem já usava o app vê uma janelinha com o que mudou; quem está chegando agora
 // vê as boas-vindas (e as novidades ficam marcadas como vistas).
 const CHAVE_NOVIDADES = "yam-novidades";
-const NOVIDADES = "desafio-2026-12"; // trocar quando houver novidades novas para mostrar
-const NOVIDADES_ANTERIORES = "conquistas-2026-12"; // quem já viu estas não vê de novo os itens antigos
+const NOVIDADES = "email-2026-12"; // trocar quando houver novidades novas para mostrar
+const NOVIDADES_ANTERIORES = "desafio-2026-12"; // quem já viu estas não vê de novo os itens antigos
 
 function fecharNovidades() {
   try { localStorage.setItem(CHAVE_NOVIDADES, NOVIDADES); } catch {}
