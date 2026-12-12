@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=163">
+  <link rel="manifest" href="manifest.json?v=164">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=163">
+  <link rel="stylesheet" href="style.css?v=164">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -125,6 +125,10 @@
     <button id="inicio-sala" class="inicio-grande" onclick="irParaSala()">
       <svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg>
       <span><strong id="inicio-sala-titulo">Jogar em sala</strong><small id="inicio-sala-sub">Cada um no seu aparelho, com pódio no final</small></span>
+    </button>
+    <button id="inicio-desafiar" class="inicio-grande" onclick="abrirDesafiar()">
+      <svg class="icone" aria-hidden="true"><use href="#i-alvo"/></svg>
+      <span><strong>Desafiar amigos</strong><small>Os mesmos dados, cada um joga quando puder</small></span>
     </button>
 
     <button id="inicio-terminar" class="inicio-grande inicio-terminar" hidden>
@@ -270,7 +274,7 @@
     <button type="button" data-periodo="mes" role="radio" aria-checked="false" onclick="escolherPeriodoRanking('mes')">Este mês</button>
   </div>
   <div id="ranking-campeao" class="ranking-campeao" hidden></div>
-  <p id="ranking-dica" class="dica ranking-dica">A maior pontuação de você e dos seus amigos em partidas na sala, com mais gente. Partidas sozinho não contam.</p>
+  <p id="ranking-dica" class="dica ranking-dica">A maior pontuação de você e dos seus amigos nas partidas em sala, com mais gente, e nos desafios. Partidas sozinho não contam.</p>
   <div id="ranking-podio" class="ranking-podio" hidden></div>
   <ol id="lista-ranking" class="lista-ranking"></ol>
   <p id="ranking-meu" class="ranking-meu" hidden></p>
@@ -350,7 +354,7 @@
     <h1>Amigos</h1>
   </div>
   <div class="amigos">
-    <p class="dica amigos-dica">Amigos podem convidar um ao outro para jogar em sala, aparecem no ranking um do outro e podem se desafiar: toque no amigo.</p>
+    <p class="dica amigos-dica">Amigos podem convidar um ao outro para jogar em sala, aparecem no ranking um do outro e podem se desafiar. Toque no amigo para ver o placar de vocês.</p>
     <p id="amigos-eu" class="amigos-eu" hidden>Seu nome de usuário: <strong id="amigos-meu-nome"></strong>. Passe para quem quiser te adicionar.</p>
     <form id="amigos-adicionar" class="adicionar-amigo" onsubmit="event.preventDefault(); familia.adicionarAmigo()" hidden>
       <input id="amigo-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="send"
@@ -814,6 +818,19 @@
   </div>
 </div>
 
+<!-- Desafiar amigos: um toque no Desafiar e o desafio começa -->
+<div id="janela-desafiar" class="janela" hidden onclick="if (event.target === this) familia.fecharDesafiar()">
+  <div class="janela-caixa caixa-convidar" role="dialog" aria-modal="true" aria-labelledby="desafiar-titulo">
+    <h2 id="desafiar-titulo">Desafiar amigos</h2>
+    <p class="dica">Vocês jogam com os mesmos dados, cada um quando puder. Você começa agora, e o pódio fica no Histórico.</p>
+    <input id="desafiar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" aria-label="Procurar pelo nome" oninput="familia.desenharDesafiar()" hidden>
+    <ul id="desafiar-lista" class="convidar-lista"></ul>
+    <p id="desafiar-vazio" class="dica convidar-vazio" role="status" hidden></p>
+    <button id="desafiar-amigos" class="link convidar-amigos" onclick="familia.fecharDesafiar(); abrirAmigos('tela-inicio')" hidden>Adicionar amigos</button>
+    <button class="link" onclick="familia.fecharDesafiar()">Fechar</button>
+  </div>
+</div>
+
 <!-- Boas-vindas: só no primeiro uso -->
 <div id="boas-vindas" class="boas-vindas" hidden>
   <div class="bv-caixa" role="dialog" aria-modal="true" aria-label="Boas-vindas">
@@ -854,13 +871,17 @@
   <div class="janela-caixa caixa-novidades" role="dialog" aria-modal="true" aria-labelledby="novidades-titulo">
     <h2 id="novidades-titulo">Novidades no YAM</h2>
     <ul class="lista-novidades">
-      <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-cadeado"/></svg></span>
+      <li data-desde="desafiar-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-alvo"/></svg></span>
+        <span><strong>Desafiar ficou mais fácil</strong>Toque em Desafiar amigos, na tela inicial, ou no Desafiar ao lado do amigo, em Amigos.</span></li>
+      <li data-desde="desafiar-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg></span>
+        <span><strong>Desafio vale no ranking</strong>As partidas de desafio agora contam no ranking e no melhor do mês, como as partidas em sala.</span></li>
+      <li data-desde="email-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-cadeado"/></svg></span>
         <span><strong>Entrar com email e senha</strong>Em Mais, cadastre um email e uma senha: se trocar de celular ou perder o código, você entra com eles e seu nome e suas partidas voltam.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg></span>
-        <span><strong>Desafio com os mesmos dados</strong>Em Amigos, toque num amigo e em Desafiar: cada um joga quando puder, com as mesmas rolagens, e o pódio fica no Histórico.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-pessoa"/></svg></span>
+      <li data-desde="desafio-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg></span>
+        <span><strong>Desafio com os mesmos dados</strong>Cada um joga quando puder, com as mesmas rolagens, e o pódio fica no Histórico.</span></li>
+      <li data-desde="desafio-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-pessoa"/></svg></span>
         <span><strong>Perfil do amigo</strong>Tocando no amigo: o recorde, o melhor do mês, o placar de vocês dois em sala e nos desafios.</span></li>
-      <li class="novidade-antiga"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg></span>
+      <li data-desde="desafio-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg></span>
         <span><strong>Dica de jogada</strong>Toque em Ver dica na janela dos dados, em qualquer partida: quais dados segurar ou onde marcar, aprendido em milhões de partidas simuladas.</span></li>
     </ul>
     <button class="principal largo" onclick="fecharNovidades()">Entendi</button>
@@ -939,6 +960,7 @@
       <button id="perfil-desafiar" class="principal"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>Desafiar</button>
       <button id="perfil-mais" class="mais-pessoa" aria-label="Bloquear ou denunciar">⋯</button>
     </div>
+    <button id="perfil-desfazer" class="link perfil-desfazer" hidden>Desfazer a amizade</button>
     <button class="link" onclick="familia.fecharPerfil()">Fechar</button>
   </div>
 </div>
@@ -955,8 +977,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=163"></script>
-<script src="app.js?v=163"></script>
+<script src="dica.js?v=164"></script>
+<script src="app.js?v=164"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -970,7 +992,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=163"></script>
+<script type="module" src="familia.js?v=164"></script>
 
 <!-- Service Worker -->
 <script>

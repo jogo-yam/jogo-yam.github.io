@@ -4202,6 +4202,8 @@ button.mais-pessoa {
 .conquistas li.feita .conquista-icone { background: var(--foco); color: var(--foco-texto); }
 .botoes-amigo { display: flex; flex: none; align-items: center; gap: 4px; }
 .lista-amigos button.link { min-height: 36px; padding: 6px 8px; font-size: 14px; color: var(--texto-suave); }
+.lista-amigos button.botao-desafiar { flex: none; margin-left: auto; min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.perfil-desfazer { margin-top: 4px; font-size: 14px; color: var(--texto-suave); }
 .amigos-contador {
   display: inline-block;
   min-width: 20px;

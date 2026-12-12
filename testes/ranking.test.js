@@ -43,7 +43,7 @@ test("recorde: só partida terminada, a de maior total; empate fica a mais antig
   assert.equal(r.data, "2026-11-01T10:00:00Z", "empate: a mais antiga");
 });
 
-test("ranking: só partida em sala com mais alguém (sozinho não conta)", () => {
+test("ranking: partida em sala com mais alguém ou desafio (sozinho não conta)", () => {
   const { app, rodar } = carregarApp();
   const cheia = tabela(rodar, "max");
   const baixa = tabela(rodar, "min");
@@ -58,6 +58,17 @@ test("ranking: só partida em sala com mais alguém (sozinho não conta)", () =>
   ]);
   assert.equal(r.data, "2026-11-02T10:00:00Z");
   assert.ok(r.total < app.MAIOR_PONTUACAO);
+
+  // desafio (só com os dados do app) conta; sem ninguém do outro lado, não
+  const desafio = melhor([
+    { id: 1, data: "2026-11-01T10:00:00Z", total: 0, valores: cheia, desafio: { codigo: "abc", contra: [] } },
+    { id: 2, data: "2026-11-02T10:00:00Z", total: 0, valores: baixa, desafio: { codigo: "def", contra: ["Bia"] } },
+    { id: 3, data: "2026-11-03T10:00:00Z", total: 0, valores: { ...cheia, "15-3": "" }, desafio: { codigo: "ghi", contra: ["Bia"] } } // desistiu
+  ]);
+  assert.equal(desafio.data, "2026-11-02T10:00:00Z");
+  assert.equal(JSON.parse(JSON.stringify(app.melhorPartidaDoMes([
+    { id: 2, data: "2026-11-02T10:00:00", total: 0, valores: baixa, desafio: { codigo: "def", contra: ["Bia"] } }
+  ], "2026-11"))).data, "2026-11-02T10:00:00", "e no ranking do mês");
 });
 
 test("ranking do mês: a melhor partida em sala do mês; recorde antigo fica de fora", () => {

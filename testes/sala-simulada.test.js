@@ -814,6 +814,19 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   assert.deepEqual(contraEva.map(c => [c.id, c.vitorias, c.derrotas]), [["jeva", 1, 0]], "o desafio conta no você contra cada um");
   assert.equal(ana.rodar("confrontos(historico, 'sala').length"), 0, "e não como partida em sala");
 
+  // o desafio vale no ranking
+  await ana.familia("publicarRecorde(true)");
+  const totalDoDesafio = ana.rodar("calcularTotais(historico[0].valores).geral");
+  assert.equal(banco.ler("ranking/ana/total"), totalDoDesafio);
+
+  // Desafiar da lista (tela inicial ou Amigos): um toque e o desafio começa
+  const pelaLista = await ana.familia('desafiar("jeva", "Eva")');
+  assert.match(pelaLista, /^[a-z0-9]{8}$/);
+  assert.equal(ana.rodar("desafioDaTabela().codigo"), pelaLista);
+  assert.deepEqual(banco.ler(`desafios/${pelaLista}/para`), { jeva: true });
+  ana.rodar("comecarNovaPartida()"); // (larga esse: conta como desistência e não atrapalha o resto)
+  await assentar(50);
+
   // largar um desafio no meio conta como desistência
   const outro = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])');
   ana.marcar("0-3", 2);

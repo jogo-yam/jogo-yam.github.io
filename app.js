@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 163;
+const VERSAO = 164;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2398,6 +2398,15 @@ async function limparPausasEsquecidas() {
   try { localStorage.setItem(CHAVE_EXCLUIDAS, JSON.stringify([...new Set([...lerExcluidas(), ...[...ids].map(String)])])); } catch {}
   salvarHistorico();
   abrirHistorico();
+}
+
+// Desafiar amigos (tela inicial): a lista dos amigos, com um Desafiar em cada um.
+function abrirDesafiar() {
+  if (!window.familia || !familia.abrirDesafiar) {
+    avisar("Para desafiar, o app precisa de internet. Confira a conexão e tente de novo.", "Sem internet");
+    return;
+  }
+  familia.abrirDesafiar();
 }
 
 function irParaSala() {
@@ -5485,8 +5494,11 @@ if (typeof ResizeObserver === "function") {
 // Quem já usava o app vê uma janelinha com o que mudou; quem está chegando agora
 // vê as boas-vindas (e as novidades ficam marcadas como vistas).
 const CHAVE_NOVIDADES = "yam-novidades";
-const NOVIDADES = "email-2026-12"; // trocar quando houver novidades novas para mostrar
-const NOVIDADES_ANTERIORES = "desafio-2026-12"; // quem já viu estas não vê de novo os itens antigos
+// As levas de novidades, da mais antiga para a mais nova: cada item da janela
+// diz a sua (data-desde), e quem já viu uma leva vê só os itens das seguintes.
+// Novidade nova: uma leva nova no fim e os itens com ela.
+const ORDEM_DAS_NOVIDADES = ["desafio-2026-12", "email-2026-12", "desafiar-2026-12"];
+const NOVIDADES = ORDEM_DAS_NOVIDADES[ORDEM_DAS_NOVIDADES.length - 1];
 
 function fecharNovidades() {
   try { localStorage.setItem(CHAVE_NOVIDADES, NOVIDADES); } catch {}
@@ -5504,7 +5516,10 @@ function mostrarNovidadesSePrecisar(tentativa = 0) {
     if (tentativa < 12) { const t = setTimeout(() => mostrarNovidadesSePrecisar(tentativa + 1), 5000); if (t && t.unref) t.unref(); }
     return;
   }
-  document.querySelectorAll("#janela-novidades .novidade-antiga").forEach(li => { li.hidden = vistas === NOVIDADES_ANTERIORES; });
+  const vista = ORDEM_DAS_NOVIDADES.indexOf(vistas); // -1: nunca viu (ou só levas bem antigas): tudo
+  document.querySelectorAll("#janela-novidades li[data-desde]").forEach(li => {
+    li.hidden = ORDEM_DAS_NOVIDADES.indexOf(li.dataset.desde) <= vista;
+  });
   document.getElementById("janela-novidades").hidden = false;
 }
 
@@ -5929,10 +5944,12 @@ function partidaTerminada(p) {
   return !!(p && p.valores && LINHAS_JOGO.every(l => [0, 1, 2, 3].every(c => (p.valores[`${l}-${c}`] ?? "") !== "")));
 }
 
-// Só partida jogada numa sala com mais alguém vale para o ranking (sozinho, dá
-// para digitar qualquer ponto; fica no histórico e no recorde pessoal).
+// Vale para o ranking a partida jogada numa sala com mais alguém ou num desafio
+// (lá, só com os dados do app). Sozinho, dá para digitar qualquer ponto: fica
+// no histórico e no recorde pessoal.
 function valeParaRanking(p) {
-  return !!p && ((p.sala && p.sala.jogadores >= 2) || p.emSala >= 2);
+  return !!p && ((p.sala && p.sala.jogadores >= 2) || p.emSala >= 2 ||
+    !!(p.desafio && Array.isArray(p.desafio.contra) && p.desafio.contra.length));
 }
 
 // A partida que vai para o ranking: a de maior total; empate, a mais antiga.
@@ -5959,7 +5976,7 @@ const NOMES_DOS_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "jun
   "setembro", "outubro", "novembro", "dezembro"];
 const nomeDoMes = mes => NOMES_DOS_MESES[Number(String(mes).slice(5, 7)) - 1] || "este mês";
 
-// A melhor partida em sala de um mês (para o ranking do mês).
+// A melhor partida em sala ou desafio de um mês (para o ranking do mês).
 function melhorPartidaDoMes(lista, mes) {
   return melhorPartida((lista || []).filter(p => p && mesDe(p.data) === mes));
 }
@@ -6017,8 +6034,8 @@ function mostrarPeriodoRanking() {
   document.querySelectorAll("#ranking-periodo button").forEach(b =>
     b.setAttribute("aria-checked", String(b.dataset.periodo === periodoRanking)));
   document.getElementById("ranking-dica").textContent = periodoRanking === "mes"
-    ? `A melhor partida em sala de você e dos seus amigos em ${mes}. Recomeça todo dia 1º.`
-    : "A maior pontuação de você e dos seus amigos em partidas na sala, com mais gente. Partidas sozinho não contam.";
+    ? `A melhor partida em sala ou desafio de você e dos seus amigos em ${mes}. Recomeça todo dia 1º.`
+    : "A maior pontuação de você e dos seus amigos nas partidas em sala, com mais gente, e nos desafios. Partidas sozinho não contam.";
 }
 
 async function abrirRanking(de = "tela-mais") {
@@ -6083,13 +6100,13 @@ function desenharRanking() {
   status.textContent = semAmigos && u
     ? "Adicione amigos para ver o ranking com eles. Só você e os seus amigos aparecem aqui."
     : !todos.length && !tenho
-    ? (doMes ? `Ninguém${quem} terminou uma partida em sala em ${nomeDoMes(mes)} ainda. Seja o primeiro!`
-      : `Ninguém${quem} entrou no ranking ainda. Termine uma partida em sala para ser o primeiro!`)
+    ? (doMes ? `Ninguém${quem} terminou uma partida em sala ou um desafio em ${nomeDoMes(mes)} ainda. Seja o primeiro!`
+      : `Ninguém${quem} entrou no ranking ainda. Termine uma partida em sala ou um desafio para ser o primeiro!`)
     : minhaPosicao >= 0 ? ""
-    : !u ? "Para entrar no ranking, coloque seu nome em Mais e termine uma partida em sala."
+    : !u ? "Para entrar no ranking, coloque seu nome em Mais e termine uma partida em sala ou um desafio."
     : tenho ? "Sua pontuação entra no ranking assim que a internet ajudar."
-    : doMes ? `Termine uma partida em sala em ${nomeDoMes(mes)}, com mais alguém, para entrar.`
-    : "Termine uma partida em sala, com mais alguém, para entrar no ranking.";
+    : doMes ? `Termine uma partida em sala (com mais alguém) ou um desafio em ${nomeDoMes(mes)} para entrar.`
+    : "Termine uma partida em sala (com mais alguém) ou um desafio para entrar no ranking.";
 }
 
 // Aba "Este mês": quem venceu o mês passado, numa faixa em cima.
@@ -6190,6 +6207,7 @@ const FECHAR_COM_ESC = [
   ["janela-chat", () => window.familia && familia.fecharChat()],
   ["janela-recuperar", () => fecharRecuperar()],
   ["janela-email", () => fecharEmail()],
+  ["janela-desafiar", () => window.familia && familia.fecharDesafiar()],
   ["janela-foto", () => fecharRecorte()],
   ["janela-nome", () => fecharJanelaNome()],
   ["janela-instalar", () => fecharInstalar()],

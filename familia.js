@@ -901,7 +901,7 @@ async function publicarRecorde(historicoCompleto) {
   if (!u || navigator.onLine === false) return;
   const melhor = melhorPartida(historico);
   if (!melhor) {
-    // nenhuma partida em sala com mais gente: sai do ranking (só com o histórico inteiro em mãos)
+    // nenhuma partida em sala com mais gente nem desafio: sai do ranking (só com o histórico inteiro em mãos)
     const nenhum = `${u.chave}|nenhum`;
     if (!historicoCompleto || recordeConferido === nenhum) return;
     await usuario();
@@ -934,8 +934,8 @@ async function publicarRecorde(historicoCompleto) {
   const recorde = manterTotal ? { total: atual.total, data: atual.data } : melhor;
   const domes = mantidoMes || doMes;
   const dopassado = mantidoPassado || doPassado;
-  // soSala: refeito só com partidas em sala (o ranking só mostra esses);
-  // mes/totalMes/dataMes: a melhor partida em sala deste mês (ranking do mês);
+  // soSala: refeito só com o que vale para o ranking (em sala ou desafio; o ranking só mostra esses);
+  // mes/totalMes/dataMes: a melhor partida em sala ou desafio deste mês (ranking do mês);
   // mesPassado/...: a do mês passado (quem venceu o mês, na aba "Este mês")
   const novo = {
     nome: u.nome, total: recorde.total, data: recorde.data, corMesa: mesaAtual(), ...(u.id ? { id: u.id } : {}), soSala: true,
@@ -1560,6 +1560,7 @@ function amizadesMudaram() {
   if ($("tela-historico") && !$("tela-historico").hidden) desenharDesafiosParaJogar();
   // a lista de convidar, aberta e já carregada: o online de cada um muda na hora
   if ($("janela-convidar") && !$("janela-convidar").hidden && pessoasParaConvidar.length) desenharConvites();
+  if ($("janela-desafiar") && !$("janela-desafiar").hidden && desafiarPronto) desenharDesafiar();
 }
 
 // Este aparelho como dono do nome de usuário (as regras só deixam o dono mexer
@@ -2010,11 +2011,10 @@ function desenharAmigos(mensagem = "") {
     quem.setAttribute("aria-label", `Ver o perfil de ${a.nome}`);
     quem.onclick = () => abrirPerfil(a.id, a.nome);
     quem.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirPerfil(a.id, a.nome); } };
-    li.appendChild(botaoDePessoa("Desfazer", "link", async () => {
-      if (!await confirmar(`Desfazer a amizade com ${a.nome}?`,
-        "Vocês saem do ranking um do outro e não podem mais se convidar para a sala.", "Desfazer", true)) return;
-      await desfazerAmizade(a.id);
-    }, `Desfazer a amizade com ${a.nome}`));
+    const desafio = elemento("button", "principal botao-desafiar", "Desafiar");
+    desafio.setAttribute("aria-label", `Desafiar ${a.nome}`);
+    desafio.onclick = () => desafiar(a.id, a.nome);
+    li.appendChild(desafio);
     li.appendChild(botaoMaisDaPessoa(a.id, a.nome));
     listaAmigos.appendChild(li);
   }
@@ -4130,6 +4130,83 @@ async function atualizarDesafiosDoHistorico(forcar = false) {
   return true;
 }
 
+// ---------- desafiar (da tela inicial ou da tela Amigos) ----------
+// A lista dos amigos (online primeiro), com um Desafiar em cada um: um toque e
+// o desafio começa.
+let desafiarPronto = false; // a lista já carregou (redesenha quando o online muda)
+
+async function abrirDesafiar() {
+  const janela = $("janela-desafiar");
+  if (!janela) return;
+  desafiarPronto = false;
+  $("desafiar-busca").value = "";
+  janela.hidden = false;
+  const u = lerUsuario();
+  if (!u) { desenharDesafiar("Para desafiar, você precisa de um nome de usuário: coloque o seu nome em Mais."); return; }
+  desenharDesafiar("Carregando seus amigos…");
+  try {
+    await usuario();
+    if (!u.id) await garantirIdentidade(u).catch(() => null); // nome de antes da identidade: ganha uma agora
+    if (!(lerUsuario() || {}).id) throw new Error("Não deu para preparar o seu nome de usuário. Confira a internet e tente de novo.");
+    escutarAmizades();
+    const amigos = await lerAmigos();
+    if (amigos === null) throw new Error("Os amigos ainda estão chegando ao servidor do YAM. Tente de novo daqui a pouco.");
+    await nomesDe(Object.keys(amigos));
+    if (janela.hidden) return;
+    desafiarPronto = true;
+    desenharDesafiar();
+  } catch (e) {
+    desenharDesafiar(mensagemDeErro(e));
+  }
+}
+
+function fecharDesafiar() {
+  const janela = $("janela-desafiar");
+  if (janela) janela.hidden = true;
+  desafiarPronto = false;
+}
+
+// Desafia uma pessoa: o desafio começa (a partida de agora vai para o histórico).
+async function desafiar(id, nome) {
+  fecharDesafiar();
+  try {
+    return await criarDesafio([{ id, nome }]);
+  } catch (e) {
+    avisar(mensagemDeErro(e), "Não deu para desafiar");
+    return null;
+  }
+}
+
+function desenharDesafiar(mensagem = "") {
+  const lista = $("desafiar-lista");
+  if (!lista) return;
+  lista.innerHTML = "";
+  const porId = (nomesAtuais && nomesAtuais.porId) || {};
+  const nomeDe = id => nomesDosAmigos[id] || porId[id] || nomesDosAmigos[identidadeReal(id)] || porId[identidadeReal(id)] || "";
+  const amigos = mensagem ? [] : Object.keys(amigosAgora || {})
+    .map(id => ({ id, nome: nomeDe(id) || "Alguém", presenca: presencaDoAmigo(id) }))
+    .sort((a, b) => (b.presenca && b.presenca.on ? 1 : 0) - (a.presenca && a.presenca.on ? 1 : 0) ||
+      a.nome.localeCompare(b.nome, "pt-BR"));
+  const busca = chaveDoNome($("desafiar-busca").value || "");
+  const mostrar = amigos.filter(a => !busca || chaveDoNome(a.nome).includes(busca));
+  for (const a of mostrar) {
+    const li = document.createElement("li");
+    const quem = linhaDePessoa(identidadeReal(a.id), a.nome, "", a.presenca).firstChild;
+    const botao = elemento("button", "principal", "Desafiar");
+    botao.setAttribute("aria-label", `Desafiar ${a.nome}`);
+    botao.onclick = () => desafiar(a.id, a.nome);
+    li.append(quem, botao);
+    lista.appendChild(li);
+  }
+  lista.hidden = !mostrar.length;
+  $("desafiar-busca").hidden = amigos.length < 8;
+  const vazio = $("desafiar-vazio");
+  vazio.hidden = !!mostrar.length;
+  vazio.textContent = mensagem || (amigos.length ? "Ninguém com esse nome."
+    : "Você ainda não tem amigos no YAM. Adicione em Amigos: quem já jogou em sala com você aparece lá como sugestão.");
+  $("desafiar-amigos").hidden = !!mensagem;
+}
+
 // ---------- perfil do amigo ----------
 // Toque no amigo: recorde, melhor do mês, o placar de vocês dois (das partidas
 // em sala e dos desafios do histórico), e o botão de desafiar.
@@ -4160,9 +4237,16 @@ async function abrirPerfil(id, nome) {
     c ? `${c.partidas} ${c.partidas === 1 ? "partida" : "partidas"}${c.empates ? `, ${c.empates} ${c.empates === 1 ? "empate" : "empates"}` : ""}` : "ainda não jogaram");
   item("Desafios", nosDesafios ? `${nosDesafios.vitorias} × ${nosDesafios.derrotas}` : "—",
     nosDesafios ? `${nosDesafios.partidas} ${nosDesafios.partidas === 1 ? "desafio" : "desafios"}${nosDesafios.empates ? `, ${nosDesafios.empates} ${nosDesafios.empates === 1 ? "empate" : "empates"}` : ""}` : "nenhum terminado");
-  $("perfil-desafiar").onclick = async () => {
+  $("perfil-desafiar").onclick = () => { fecharPerfil(); desafiar(id, nome); };
+  // desfazer a amizade (só de quem é amigo; a chave pode ser a identidade de antes)
+  const chaveDoAmigo = Object.keys(amigosAgora || {}).find(k => identidadeReal(k) === id);
+  $("perfil-desfazer").hidden = !chaveDoAmigo;
+  $("perfil-desfazer").onclick = async () => {
+    if (!await confirmar(`Desfazer a amizade com ${nome}?`,
+      "Vocês saem do ranking um do outro e não podem mais se convidar para a sala nem se desafiar.", "Desfazer", true)) return;
     fecharPerfil();
-    try { await criarDesafio([{ id, nome }]); } catch (e) { avisar(mensagemDeErro(e), "Não deu para desafiar"); }
+    try { await desfazerAmizade(chaveDoAmigo); } catch (e) { avisar(mensagemDeErro(e), "Não deu"); }
+    amizadesMudaram();
   };
   $("perfil-mais").onclick = () => { fecharPerfil(); opcoesDaPessoa(id, nome); };
   janela.hidden = false;
@@ -4191,7 +4275,7 @@ window.familia = {
   abrirChat, fecharChat, enviarMensagem, comecarPartida, voltarParaSala, continuarSemQuemFalta,
   rodadasQueFaltam, abrirConvites, fecharConvites, filtrarConvites, nomesDaSala, lerNomesDaSala,
   abrirAmigos, adicionarAmigo, amizadesMudaram, convidarOnline, excluirConta, opcoesDaPessoa,
-  criarDesafio, jogarDesafio, resultadoDoDesafio, lerResultadosDoDesafio, textoDoDesafio, abrirPerfil, fecharPerfil,
+  criarDesafio, jogarDesafio, resultadoDoDesafio, abrirDesafiar, fecharDesafiar, desenharDesafiar, desafiar, lerResultadosDoDesafio, textoDoDesafio, abrirPerfil, fecharPerfil,
   desenharDesafiosParaJogar, atualizarDesafiosDoHistorico,
   emailDaConta, cadastrarEmail, entrarComEmail, esqueciASenha,
   emailConfirmado, mandarConfirmacao, conferirEmail, trocarEmail,
