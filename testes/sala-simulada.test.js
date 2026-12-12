@@ -795,6 +795,25 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   await eva.familia(`lerResultadosDoDesafio("${codigo}")`);
   assert.equal(eva.familia(`textoDoDesafio("${codigo}")`), "760 × 812 Ana");
 
+  // no histórico: a partida de cada um ganha o pódio, a colocação e entra no "você contra cada um"
+  const partidaDoDesafio = (cel, id, total, cod, extra = {}) => cel.rodar(`historico.unshift(${JSON.stringify(
+    { id, data: new Date(id).toISOString(), total, valores: tabelaCompleta(), desafio: { codigo: cod, contra: [] }, ...extra })}); salvarHistorico()`);
+  partidaDoDesafio(ana, 1700000000000, 812, codigo, { desafio: { codigo, contra: ["Eva"] } });
+  partidaDoDesafio(eva, 1700000001000, 760, codigo, { desafio: { codigo, contra: ["Ana"] } });
+  await ana.familia("atualizarDesafiosDoHistorico(true)");
+  await eva.familia("atualizarDesafiosDoHistorico(true)");
+  const desafioDe = (cel, cod) => cel.rodar(`JSON.stringify(historico.find(p => p.desafio && p.desafio.codigo === "${cod}").desafio)`);
+  const daAnaNoHistorico = JSON.parse(desafioDe(ana, codigo));
+  assert.equal(daAnaNoHistorico.fechado, true, "os dois jogaram");
+  assert.equal(daAnaNoHistorico.posicao, 1);
+  assert.deepEqual(daAnaNoHistorico.podio.terminaram.map(j => [j.nome, j.total, j.posicao, !!j.eu]), [["Ana", 812, 1, true], ["Eva", 760, 2, false]]);
+  assert.equal(ana.rodar("textoDoDesafioNoHistorico(historico[0])"), "Você venceu o desafio com Eva");
+  assert.equal(eva.rodar("textoDoDesafioNoHistorico(historico[0])"), "Ana venceu o desafio");
+  assert.equal(ana.rodar("!!podioDaPartida(historico[0])"), true, "dá para ver (e compartilhar) o pódio");
+  const contraEva = JSON.parse(ana.rodar("JSON.stringify(confrontos(historico))"));
+  assert.deepEqual(contraEva.map(c => [c.id, c.vitorias, c.derrotas]), [["jeva", 1, 0]], "o desafio conta no você contra cada um");
+  assert.equal(ana.rodar("confrontos(historico, 'sala').length"), 0, "e não como partida em sala");
+
   // largar um desafio no meio conta como desistência
   const outro = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])');
   ana.marcar("0-3", 2);
@@ -802,6 +821,24 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   await assentar(50);
   assert.equal(ana.rodar("desafioDaTabela()"), null);
   assert.equal(banco.ler(`desafios/${outro}/resultados/jana/desistiu`), true);
+
+  // Eva joga até o fim: o resultado leva a tabela (para a Ana ver no pódio)
+  await assentar(300);
+  // (a pergunta do desafio, no simulador, já pode ter aberto o jogo)
+  if (eva.familia(`JSON.stringify(!!(meusDesafios()["${outro}"] || {}).jogado)`) !== "true") await eva.familia(`jogarDesafio("${outro}")`);
+  assert.equal(eva.rodar("desafioDaTabela().codigo"), outro);
+  const tabelaDaEva = tabelaCompleta({ "15-0": "0" });
+  await eva.familia(`resultadoDoDesafio("${outro}", 1000, false, ${JSON.stringify(tabelaDaEva)})`);
+  assert.deepEqual(banco.ler(`desafios/${outro}/resultados/jeva/valores`), tabelaDaEva);
+  partidaDoDesafio(ana, 1700000002000, 2, outro, { valores: { "0-3": "2" }, desafio: { codigo: outro, contra: ["Eva"] } });
+  await ana.familia("atualizarDesafiosDoHistorico(true)");
+  const largado = JSON.parse(desafioDe(ana, outro));
+  assert.equal(largado.fechado, true);
+  assert.deepEqual(largado.podio.terminaram.map(j => [j.nome, !!j.valores]), [["Eva", true]], "com a tabela da Eva");
+  assert.deepEqual(largado.podio.naoTerminaram.map(j => [j.nome, !!j.desistiu]), [["Ana", true]]);
+  assert.equal(ana.rodar("textoDoDesafioNoHistorico(historico[0])"), "Desafio com Eva · você desistiu");
+  assert.equal(ana.rodar("desafioLargado(historico[0])"), true, "não dá para continuar");
+  assert.equal(JSON.parse(ana.rodar("JSON.stringify(confrontos(historico))")).length, 1, "desistência não conta no placar");
 
   // desafio apagado do banco: some da lista dos dois aparelhos
   banco.arvore.desafios[codigo] = undefined;
@@ -812,6 +849,7 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   assert.equal(eva.familia(`JSON.stringify(Object.keys(meusDesafios()).includes("${codigo}"))`), "false");
   assert.equal(ana.familia(`textoDoDesafio("${codigo}")`), "");
   assert.equal(ana.familia(`JSON.stringify(Object.keys(meusDesafios()).includes("${outro}"))`), "true", "os outros desafios continuam");
+  assert.equal(JSON.parse(desafioDe(ana, codigo)).podio.terminaram.length, 2, "o pódio continua no histórico");
 });
 
 test("app: os dados do desafio só dependem da semente, da vez, da jogada e do dado", () => {

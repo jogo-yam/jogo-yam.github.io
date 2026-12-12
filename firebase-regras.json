@@ -128,6 +128,9 @@
             "nome": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
             "total": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1948" },
             "desistiu": { ".validate": "newData.isBoolean()" },
+            "valores": {
+              "$casa": { ".validate": "$casa.matches(/^(1[0-5]|[0-9])-[0-3]$/) && newData.isString() && newData.val().matches(/^[0-9]{1,3}$/)" }
+            },
             "em": { ".validate": "newData.val() === now" },
             "$outro": { ".validate": false }
           }

@@ -1377,11 +1377,14 @@ function anotarPedidoFeito(id, nome) {
   gravarJson(CHAVE_PEDIDOS_FEITOS, feitos);
 }
 
-// Mudou a lista ou chegou um pedido: o número no botão Amigos e a tela, se aberta.
+// Mudou a lista ou chegou um pedido: o número no botão Amigos (pedidos de
+// amizade) e no Histórico (desafios para jogar), e a tela, se aberta.
 function amizadesMudaram() {
-  const n = pedidosRecebidos().length + desafiosParaJogar().length;
-  document.querySelectorAll(".amigos-contador").forEach(el => { el.textContent = n > 9 ? "9+" : n || ""; });
+  const contar = (seletor, n) => document.querySelectorAll(seletor).forEach(el => { el.textContent = n > 9 ? "9+" : n || ""; });
+  contar(".amigos-contador", pedidosRecebidos().length);
+  contar(".desafios-contador", desafiosParaJogar().length);
   if ($("tela-amigos") && !$("tela-amigos").hidden && !carregandoAmigos) desenharAmigos();
+  if ($("tela-historico") && !$("tela-historico").hidden) desenharDesafiosParaJogar();
   // a lista de convidar, aberta e já carregada: o online de cada um muda na hora
   if ($("janela-convidar") && !$("janela-convidar").hidden && pessoasParaConvidar.length) desenharConvites();
 }
@@ -1787,9 +1790,8 @@ function desenharAmigos(mensagem = "") {
   status.textContent = mensagem;
   const mostrar = !mensagem && !carregandoAmigos;
   $("amigos-adicionar").hidden = !lerUsuario() || (!!mensagem && !carregandoAmigos);
-  for (const id of ["amigos-pedidos", "amigos-desafios", "amigos-meus", "amigos-esperando", "amigos-sugestoes", "amigos-bloqueados"]) $(id).hidden = !mostrar;
+  for (const id of ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes", "amigos-bloqueados"]) $(id).hidden = !mostrar;
   if (!mostrar) return;
-  desenharDesafios();
   const porId = (nomesAtuais && nomesAtuais.porId) || {};
   const nomeDaPessoa = (id, reserva = "") => nomesDosAmigos[id] || porId[id] || reserva;
 
@@ -3613,10 +3615,12 @@ async function lerNomesDaSala(codigo) {
 // Um joga quando puder, o outro depois: as rolagens saem da mesma semente
 // (faceDoDesafio, no app.js), então quem segura os mesmos dados vê as mesmas
 // faces. desafios/<codigo> = { de, nome, semente, em, para: { <id>: true },
-// resultados: { <id>: { nome, total, em, desistiu? } } }; quem foi desafiado
+// resultados: { <id>: { nome, total, em, desistiu?, valores? } } }; quem foi desafiado
 // recebe desafiosRecebidos/<id>/<codigo> = { deId, nome, em }.
 // Neste aparelho: yam-desafios = { <codigo>: { semente, deId, nomeDe, contra: [{ id, nome }], meu, em,
-//   jogado?, resultado?: { total, desistiu }, enviado? } }.
+//   jogado?, resultado?: { total, desistiu, valores? }, enviado? } }.
+// A partida de cada um fica no histórico (com desafio: { codigo, contra }) e
+// ganha lá o pódio quando chegam os resultados (ver "desafios no histórico").
 const CHAVE_DESAFIOS = "yam-desafios";
 const CHAVE_DESAFIOS_VISTOS = "yam-desafios-vistos";
 const PRAZO_DESAFIO = 30 * 24 * 60 * 60 * 1000;
@@ -3705,10 +3709,23 @@ async function jogarDesafio(codigo) {
 
 // A partida do desafio acabou (ou a pessoa desistiu): o resultado vai para o
 // banco (sem internet, fica guardado e vai depois).
-async function resultadoDoDesafio(codigo, total, desistiu = false) {
+async function resultadoDoDesafio(codigo, total, desistiu = false, valores = null) {
   if (!meusDesafios()[codigo]) return;
-  guardarDesafio(codigo, { jogado: true, resultado: { total, desistiu }, enviado: false });
+  // a tabela inteira vai junto (para o outro ver no pódio); de quem desistiu, não
+  const tabela = !desistiu && valores && partidaEstaCompleta(valores) ? tabelaDoDesafio(valores) : null;
+  guardarDesafio(codigo, { jogado: true, resultado: { total, desistiu, ...(tabela ? { valores: tabela } : {}) }, enviado: false });
   await enviarResultadosDosDesafios();
+  atualizarDesafiosDoHistorico(true);
+}
+
+// Só as casas do jogo, como texto (o jeito que o banco aceita).
+function tabelaDoDesafio(valores) {
+  const t = {};
+  for (const l of LINHAS_JOGO) for (const c of [0, 1, 2, 3]) {
+    const v = valores[`${l}-${c}`];
+    if (v !== undefined && v !== null && v !== "") t[`${l}-${c}`] = String(v);
+  }
+  return t;
 }
 
 async function enviarResultadosDosDesafios() {
@@ -3719,7 +3736,14 @@ async function enviarResultadosDosDesafios() {
     try {
       const r = { nome: u.nome, total: Math.max(0, Math.min(1948, Math.round(d.resultado.total) || 0)), em: serverTimestamp(),
         ...(d.resultado.desistiu ? { desistiu: true } : {}) };
-      await comLimite(set(ref(db, `desafios/${codigo}/resultados/${u.id}`), r), 8000);
+      const caminho = ref(db, `desafios/${codigo}/resultados/${u.id}`);
+      if (d.resultado.valores) {
+        // com a tabela; se o banco ainda não aceita a tabela, vai sem ela
+        try { await comLimite(set(caminho, { ...r, valores: d.resultado.valores }), 8000); }
+        catch (e) { if (!(e && /permission/i.test(String(e.code || e.message)))) throw e; await comLimite(set(caminho, r), 8000); }
+      } else {
+        await comLimite(set(caminho, r), 8000);
+      }
       guardarDesafio(codigo, { enviado: true });
     } catch (e) {
       // já tinha resultado (outro aparelho) ou o desafio acabou: não insiste
@@ -3791,7 +3815,7 @@ async function mostrarDesafioRecebido() {
   try {
     const resposta = await perguntar({
       titulo: `${d.nome} te desafiou`,
-      texto: "Uma partida com os mesmos dados: quem fizer mais pontos ganha. Dá para jogar agora ou quando quiser, em Amigos.",
+      texto: "Uma partida com os mesmos dados: quem fizer mais pontos ganha. Dá para jogar agora ou quando quiser, no Histórico.",
       sim: "Jogar agora", nao: "Depois"
     });
     if (resposta === false && !$("janela-pergunta").hidden) { setTimeout(mostrarDesafioRecebido, 4000); return; }
@@ -3814,7 +3838,7 @@ function escutarDesafios(id) {
     amizadesMudaram();
     mostrarDesafioRecebido();
   }, () => { pararDesafios = null; });
-  enviarResultadosDosDesafios();
+  enviarResultadosDosDesafios().then(() => atualizarDesafiosDoHistorico());
   limparDesafiosVelhos(id);
 }
 
@@ -3830,40 +3854,105 @@ function limparDesafiosVelhos(id) {
   }
 }
 
-// Os desafios na tela de Amigos: os que chegaram (para jogar) e os de antes.
-function desenharDesafios() {
-  const caixa = $("amigos-desafios");
+// Os desafios que chegaram e ainda não foram jogados: em cima, no Histórico.
+function desenharDesafiosParaJogar() {
+  const caixa = $("historico-desafios");
   if (!caixa) return;
   const lista = $("lista-desafios");
   lista.innerHTML = "";
   for (const [codigo, d] of desafiosParaJogar()) {
     const li = linhaDePessoa(d.deId, nomesDosAmigos[d.deId] || d.nome, "te desafiou");
-    li.appendChild(botaoDePessoa("Jogar", "principal", () => jogarDesafio(codigo), `Jogar o desafio de ${d.nome}`));
+    li.appendChild(botaoDePessoa("Jogar", "principal", async () => {
+      try { await jogarDesafio(codigo); } catch (e) { avisar(mensagemDeErro(e), "Não deu para jogar o desafio"); }
+    }, `Jogar o desafio de ${d.nome}`));
     lista.appendChild(li);
-  }
-  const antigos = Object.entries(meusDesafios())
-    .filter(([, d]) => d.meu || d.jogado)
-    .sort((a, b) => (b[1].em || 0) - (a[1].em || 0))
-    .slice(0, 8);
-  for (const [codigo, d] of antigos) {
-    const outro = d.meu ? (d.contra || [])[0] : { id: d.deId, nome: d.nomeDe };
-    if (!outro) continue;
-    const nomes = d.meu ? (d.contra || []).map(p => nomesDosAmigos[p.id] || p.nome).join(", ") : (nomesDosAmigos[d.deId] || d.nomeDe);
-    const texto = !d.resultado && !(resultadosDosDesafios[codigo] || {})[minhaIdentidade()] ? "você ainda não terminou" : textoDoDesafio(codigo);
-    const li = linhaDePessoa(outro.id, `${d.meu ? "Você desafiou" : "Desafio de"} ${nomes}`, texto);
-    li.classList.add("desafio-feito");
-    lista.appendChild(li);
-    if (!(codigo in resultadosDosDesafios)) {
-      resultadosDosDesafios[codigo] = undefined;
-      lerResultadosDoDesafio(codigo).then(() => { if (!$("tela-amigos").hidden) desenharAmigos(); });
-    }
   }
   caixa.hidden = !lista.childElementCount;
 }
 
+// ---------- desafios no histórico ----------
+// A partida de cada desafio fica no histórico como as outras. Quando chegam os
+// resultados de quem foi desafiado (lidos do banco), ela ganha o pódio (com a
+// tabela de quem mandou), a colocação e entra no "você contra cada um". Com
+// todos os resultados, ou o desafio já apagado do banco, fica "fechado" e não
+// lê mais (o pódio fica guardado na partida, também na nuvem).
+const desafiosLidosEm = {}; // codigo -> quando leu (lê de novo só depois de 1 minuto)
+
+// O pódio de um desafio: os resultados do banco (d) e a minha partida do histórico.
+function montarPodioDoDesafio(d, partida, codigo) {
+  const eu = identidadeReal(minhaIdentidade());
+  const resultados = (d && d.resultados) || {};
+  const local = meusDesafios()[codigo] || {};
+  const nomesLocais = {};
+  for (const p of [...(local.contra || []), { id: local.deId, nome: local.nomeDe }]) if (p && p.id && p.nome) nomesLocais[p.id] = p.nome;
+  const porId = (nomesAtuais && nomesAtuais.porId) || {};
+  const ids = [d.de, ...Object.keys(d.para || {})].filter((id, i, l) => typeof id === "string" && l.indexOf(id) === i);
+  const terminaram = [], naoTerminaram = [];
+  const tabelaBoa = v => (v && typeof v === "object" && partidaEstaCompleta(v) && tabelaValida(v) ? v : null);
+  for (const id of ids) {
+    const r = resultados[id] && typeof resultados[id] === "object" ? resultados[id] : null;
+    if (identidadeReal(id) === eu) {
+      const nome = (lerUsuario() || {}).nome || nomeJogador || "Você";
+      if (partidaTerminada(partida)) terminaram.push({ nome, total: partida.total, eu: true, id, valores: partida.valores });
+      else if (r && !r.desistiu && typeof r.total === "number") terminaram.push({ nome, total: r.total, eu: true, id });
+      else naoTerminaram.push({ nome, eu: true, id, desistiu: true });
+      continue;
+    }
+    const nome = nomesDosAmigos[id] || porId[id] || (r && r.nome) || (id === d.de ? d.nome : nomesLocais[id]) || "Alguém";
+    const valores = r && tabelaBoa(r.valores);
+    if (r && !r.desistiu && typeof r.total === "number") {
+      terminaram.push({ nome, total: valores ? calcularTotais(valores).geral : r.total, id, ...(valores ? { valores } : {}) });
+    } else {
+      naoTerminaram.push({ nome, id, ...(r ? { desistiu: true } : { falta: true }) });
+    }
+  }
+  terminaram.sort((a, b) => b.total - a.total);
+  for (const j of terminaram) j.posicao = 1 + terminaram.filter(o => o.total > j.total).length;
+  const euNoPodio = terminaram.find(j => j.eu);
+  return {
+    podio: { titulo: tituloDoPodio(terminaram.filter(j => j.posicao === 1).map(j => j.nome)), terminaram, naoTerminaram },
+    posicao: euNoPodio ? euNoPodio.posicao : null,
+    jogadores: ids.length,
+    fechado: !naoTerminaram.some(j => j.falta)
+  };
+}
+
+// Lê os desafios do histórico que ainda esperam alguém e guarda o pódio.
+// forcar: lê de novo mesmo que tenha lido há pouco.
+async function atualizarDesafiosDoHistorico(forcar = false) {
+  if (!lerUsuario() || !auth.currentUser) return false;
+  const jogandoAgora = desafioDaTabela();
+  const pendentes = historico.filter(p => p.desafio && typeof p.desafio.codigo === "string" && !p.desafio.fechado &&
+    !(jogandoAgora && jogandoAgora.codigo === p.desafio.codigo && !partidaTerminada(p)) &&
+    (forcar || !(Date.now() - (desafiosLidosEm[p.desafio.codigo] || 0) < 60000)));
+  let mudou = false;
+  for (const p of pendentes) {
+    const codigo = p.desafio.codigo;
+    desafiosLidosEm[codigo] = Date.now();
+    let d;
+    try { d = (await comLimite(lerDoBanco(`desafios/${codigo}`), 8000)).val(); }
+    catch { delete desafiosLidosEm[codigo]; continue; } // sem internet: tenta na próxima vez
+    resultadosDosDesafios[codigo] = d ? d.resultados || {} : null;
+    if (!d && meusDesafios()[codigo]) esquecerDesafio(codigo);
+    const partida = historico.find(h => h.id === p.id); // (o histórico pode ter mudado enquanto lia)
+    if (!partida || !partida.desafio) continue;
+    const novo = d ? { ...partida.desafio, ...montarPodioDoDesafio(d, partida, codigo) } : { ...partida.desafio, fechado: true };
+    if (novo.posicao === null) delete novo.posicao;
+    if (JSON.stringify(novo) !== JSON.stringify(partida.desafio)) { partida.desafio = novo; mudou = true; }
+  }
+  if (!mudou) return false;
+  salvarHistorico();
+  try {
+    if (!$("tela-historico").hidden) abrirHistorico();
+    else if (!$("tela-estatisticas").hidden) abrirEstatisticas();
+    else if (!$("tela-partida").hidden && partidaAberta && partidaAberta.desafio) abrirPartida(partidaAberta.id);
+  } catch {}
+  return true;
+}
+
 // ---------- perfil do amigo ----------
 // Toque no amigo: recorde, melhor do mês, o placar de vocês dois (das partidas
-// em sala deste aparelho), os desafios, e o botão de desafiar.
+// em sala e dos desafios do histórico), e o botão de desafiar.
 async function abrirPerfil(id, nome) {
   id = identidadeReal(id);
   const janela = $("janela-perfil");
@@ -3875,12 +3964,8 @@ async function abrirPerfil(id, nome) {
   const presenca = presencaDoAmigo(id);
   $("perfil-presenca").textContent = presenca ? presenca.texto : "";
   $("perfil-presenca").className = presenca && presenca.on ? "presenca on" : "presenca";
-  const c = confrontos(historico).find(x => x.id && identidadeReal(x.id) === id);
-  const desafios = Object.keys(meusDesafios()).map(placarDoDesafio)
-    .map(linhas => [linhas[0], linhas.find(l => l.id && identidadeReal(l.id) === id)])
-    .filter(([eu, ele]) => eu && ele && eu.total !== null && ele.total !== null);
-  const ganhei = desafios.filter(([eu, ele]) => eu.total > ele.total).length;
-  const perdi = desafios.filter(([eu, ele]) => eu.total < ele.total).length;
+  const c = confrontos(historico, "sala").find(x => x.id && identidadeReal(x.id) === id);
+  const nosDesafios = confrontos(historico, "desafio").find(x => x.id && identidadeReal(x.id) === id);
   const numeros = $("perfil-numeros");
   numeros.replaceChildren();
   const item = (rotulo, valor, detalhe = "") => {
@@ -3893,7 +3978,8 @@ async function abrirPerfil(id, nome) {
   item("Melhor do mês", "…");
   item("Em sala com você", c ? `${c.vitorias} × ${c.derrotas}` : "—",
     c ? `${c.partidas} ${c.partidas === 1 ? "partida" : "partidas"}${c.empates ? `, ${c.empates} ${c.empates === 1 ? "empate" : "empates"}` : ""}` : "ainda não jogaram");
-  item("Desafios", desafios.length ? `${ganhei} × ${perdi}` : "—", desafios.length ? "você × " + nome : "nenhum terminado");
+  item("Desafios", nosDesafios ? `${nosDesafios.vitorias} × ${nosDesafios.derrotas}` : "—",
+    nosDesafios ? `${nosDesafios.partidas} ${nosDesafios.partidas === 1 ? "desafio" : "desafios"}${nosDesafios.empates ? `, ${nosDesafios.empates} ${nosDesafios.empates === 1 ? "empate" : "empates"}` : ""}` : "nenhum terminado");
   $("perfil-desafiar").onclick = async () => {
     fecharPerfil();
     try { await criarDesafio([{ id, nome }]); } catch (e) { avisar(mensagemDeErro(e), "Não deu para desafiar"); }
@@ -3926,6 +4012,7 @@ window.familia = {
   rodadasQueFaltam, abrirConvites, fecharConvites, filtrarConvites, nomesDaSala, lerNomesDaSala,
   abrirAmigos, adicionarAmigo, amizadesMudaram, convidarOnline, excluirConta, opcoesDaPessoa,
   criarDesafio, jogarDesafio, resultadoDoDesafio, lerResultadosDoDesafio, textoDoDesafio, abrirPerfil, fecharPerfil,
+  desenharDesafiosParaJogar, atualizarDesafiosDoHistorico,
   jogadoresNaSala: () => (partida ? jogadoresDe(partida).filter(j => !dispensadosDe(partida)[j.uid]).length : 0),
   soDadosDoApp: () => !!(sessao && partida && !partida.revelada && !partida.encerrada && soDadosDaSala()),
   ativa: () => !!sessao,

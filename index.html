@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=159">
+  <link rel="manifest" href="manifest.json?v=160">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=159">
+  <link rel="stylesheet" href="style.css?v=160">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -133,10 +133,11 @@
     </button>
 
     <div class="inicio-grade">
-      <button onclick="abrirHistorico()"><svg class="icone" aria-hidden="true"><use href="#i-lista"/></svg>Histórico</button>
+      <button onclick="abrirHistorico()"><svg class="icone" aria-hidden="true"><use href="#i-lista"/></svg>Histórico<span class="amigos-contador desafios-contador" aria-label="desafios para jogar"></span></button>
+      <button id="inicio-amigos" onclick="abrirAmigos('tela-inicio')"><svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg>Amigos<span class="amigos-contador" aria-label="pedidos de amizade"></span></button>
       <button onclick="abrirRanking('tela-inicio')"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg>Ranking</button>
       <button onclick="abrirEstatisticas()"><svg class="icone" aria-hidden="true"><use href="#i-grafico"/></svg>Estatísticas</button>
-      <button onclick="abrirRegras()"><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg>Como jogar</button>
+      <button class="inicio-largo" onclick="abrirRegras()"><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg>Como jogar</button>
     </div>
 
     <div id="inicio-resumo" class="resumo inicio-resumo" hidden>
@@ -237,6 +238,12 @@
   </div>
 
   <button class="linha-mais linha-ranking" onclick="abrirRanking('tela-historico')"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg>Ranking dos amigos</button>
+
+  <!-- desafios que chegaram e ainda não foram jogados (familia.js) -->
+  <div id="historico-desafios" class="bloco historico-desafios" hidden>
+    <h2>Desafios para jogar</h2>
+    <ul id="lista-desafios" class="convidar-lista lista-amigos"></ul>
+  </div>
 
   <ul id="lista-historico" class="lista-historico"></ul>
 
@@ -355,10 +362,6 @@
     <div id="amigos-pedidos" class="bloco" hidden>
       <h2>Pedidos de amizade</h2>
       <ul id="lista-pedidos" class="convidar-lista lista-amigos"></ul>
-    </div>
-    <div id="amigos-desafios" class="bloco" hidden>
-      <h2>Desafios</h2>
-      <ul id="lista-desafios" class="convidar-lista lista-amigos"></ul>
     </div>
     <div id="amigos-meus" class="bloco" hidden>
       <h2 id="amigos-titulo-lista">Seus amigos</h2>
@@ -829,7 +832,7 @@
     <h2 id="novidades-titulo">Novidades no YAM</h2>
     <ul class="lista-novidades">
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg></span>
-        <span><strong>Desafio com os mesmos dados</strong>Em Amigos, toque num amigo e em Desafiar: cada um joga quando puder, com as mesmas rolagens, e no fim vocês comparam.</span></li>
+        <span><strong>Desafio com os mesmos dados</strong>Em Amigos, toque num amigo e em Desafiar: cada um joga quando puder, com as mesmas rolagens, e o pódio fica no Histórico.</span></li>
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-pessoa"/></svg></span>
         <span><strong>Perfil do amigo</strong>Tocando no amigo: o recorde, o melhor do mês, o placar de vocês dois em sala e nos desafios.</span></li>
       <li><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-ajuda"/></svg></span>
@@ -935,8 +938,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=159"></script>
-<script src="app.js?v=159"></script>
+<script src="dica.js?v=160"></script>
+<script src="app.js?v=160"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -950,7 +953,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=159"></script>
+<script type="module" src="familia.js?v=160"></script>
 
 <!-- Service Worker -->
 <script>

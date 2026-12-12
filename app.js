@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 159;
+const VERSAO = 160;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -423,6 +423,7 @@ function mesclarHistorico(local, remoto, excluidasLocais) {
     // a mesma partida mudou nos dois lados (ex.: o resultado da sala chegou
     // depois): fica com tudo, e o que está aqui vale mais
     const junta = { ...daNuvem, ...p, sala: p.sala || daNuvem.sala };
+    if (p.desafio || daNuvem.desafio) junta.desafio = desafioQueSabeMais(p.desafio, daNuvem.desafio);
     if (!mesmaPartida(junta, p)) resultado.atualizar.push(junta);
     if (!mesmaPartida(junta, daNuvem)) resultado.enviar[id] = partidaParaNuvem(junta);
   }
@@ -435,6 +436,11 @@ function mesclarHistorico(local, remoto, excluidasLocais) {
   }
   return resultado;
 }
+
+// O desafio de uma partida que mudou nos dois lados: fica o que sabe mais
+// (fechado, depois com o pódio); empatado, o daqui.
+const pesoDoDesafio = d => (!d ? 0 : d.fechado ? 3 : d.podio ? 2 : 1);
+const desafioQueSabeMais = (aqui, laFora) => (pesoDoDesafio(laFora) > pesoDoDesafio(aqui) ? laFora : aqui);
 
 // Aplica no histórico de agora (que pode ter mudado enquanto a nuvem respondia).
 function aplicarHistoricoDaNuvem({ adicionar, atualizar, remover, excluidas }) {
@@ -908,7 +914,7 @@ function verificarFimDeJogo() {
   salvarPartidaAtual();
   if (desafio) {
     marcarDesafioDaTabela(null);
-    if (window.familia) familia.resultadoDoDesafio(desafio.codigo, calcularTotais(state).geral);
+    if (window.familia) familia.resultadoDoDesafio(desafio.codigo, calcularTotais(state).geral, false, { ...state });
   }
   mostrarFimDeJogo(recordeAnterior, desafio);
 }
@@ -1099,11 +1105,12 @@ function desenharDestaquesDoPodio(terminaram) {
   });
 }
 
-// Pódio de uma partida em sala, aberto no histórico.
+// Pódio de uma partida em sala ou de um desafio, aberto no histórico.
 function abrirPodioDaPartida() {
   const partida = partidaAberta;
-  if (!partida || !partida.sala || !partida.sala.podio) return;
-  desenharPodio(podioComNomesAtuais(partida.sala.podio), j => () => {
+  const podio = podioDaPartida(partida);
+  if (!podio) return;
+  desenharPodio(podioComNomesAtuais(podio), j => () => {
     document.getElementById("podio").hidden = true;
     abrirTabelaJogador(j.nome, j.valores, j.total, () => {
       abrirPartida(partida.id);
@@ -1572,6 +1579,47 @@ function guardarNomesAtuais(todos) {
 function mostrarTextoDaSala(el, sala) {
   el.textContent = textoDaSala(sala);
   if (sala) el.insertAdjacentHTML("afterbegin", icone("trofeu"));
+}
+
+// ---------- desafios no histórico ----------
+// A partida do desafio guarda { codigo, contra } e, quando chegam os resultados
+// (familia.js, atualizarDesafiosDoHistorico), o pódio, a colocação e se já
+// está fechado (todos jogaram ou desistiram).
+const podioDoDesafio = p => (p && p.desafio && p.desafio.fechado && p.desafio.podio &&
+  Array.isArray(p.desafio.podio.terminaram) && p.desafio.podio.terminaram.length ? p.desafio.podio : null);
+const podioDaPartida = p => (p && p.sala && p.sala.podio) || podioDoDesafio(p);
+
+// Desafio largado no meio: não dá para voltar a ele (só ao que está na tabela agora).
+function desafioLargado(p) {
+  if (!p || !p.desafio || partidaTerminada(p)) return false;
+  const agora = desafioDaTabela();
+  return !(agora && agora.codigo === p.desafio.codigo && p.id === partidaSalvaId);
+}
+
+// "Você venceu o desafio com Bia" / "Bia venceu o desafio" / "Desafio · Bia ainda não jogou"
+function textoDoDesafioNoHistorico(p) {
+  const d = p.desafio;
+  const podio = d.podio && Array.isArray(d.podio.terminaram) ? podioComNomesAtuais(d.podio) : null;
+  const todos = podio ? [...podio.terminaram, ...podio.naoTerminaram] : [];
+  const outros = todos.filter(j => !j.eu);
+  const nomes = podio ? outros.map(j => j.nome) : (Array.isArray(d.contra) ? d.contra.map(n => nomeAtual(n)) : []);
+  const com = `Desafio com ${juntarNomesDoDesafio(nomes)}`;
+  if (desafioLargado(p)) return `${com} · você desistiu`;
+  if (!podio) return com;
+  const faltam = outros.filter(j => j.falta).map(j => j.nome);
+  if (faltam.length && !d.fechado) return `Desafio · ${juntarNomesDoDesafio(faltam)} ainda não ${faltam.length === 1 ? "jogou" : "jogaram"}`;
+  const eu = podio.terminaram.find(j => j.eu);
+  if (!eu) return `${com} · você desistiu`;
+  if (podio.terminaram.length === 1) return `${com} · ${juntarNomesDoDesafio(nomes)} não ${nomes.length === 1 ? "terminou" : "terminaram"}`;
+  const vencedores = podio.terminaram.filter(j => j.posicao === 1 && !j.eu).map(j => j.nome);
+  if (eu.posicao === 1) return vencedores.length ? `Empate no desafio com ${juntarNomesDoDesafio(vencedores)}` : `Você venceu o desafio com ${juntarNomesDoDesafio(nomes)}`;
+  return `${juntarNomesDoDesafio(vencedores)} ${vencedores.length === 1 ? "venceu" : "venceram"} o desafio` +
+    (podio.terminaram.length > 2 ? ` · você ficou em ${eu.posicao}º` : "");
+}
+
+function mostrarTextoDoDesafio(el, p) {
+  el.textContent = textoDoDesafioNoHistorico(p);
+  el.insertAdjacentHTML("afterbegin", icone(podioDoDesafio(p) ? "trofeu" : "dado"));
 }
 
 function mostrarFimDeJogo(recordeAnterior, desafio = null) {
@@ -2285,6 +2333,11 @@ async function continuarPartida(id) {
     mostrarLegenda(AVISO_SALA_EXPIROU(p.codigoSala));
     return;
   }
+  if (desafioLargado(p)) {
+    ultimoAviso = Date.now();
+    mostrarLegenda(["Desafio largado no meio", "Conta como desistência: não dá para voltar a ele."]);
+    return;
+  }
   if (p.id !== partidaSalvaId || !partidaTemValores(state)) {
     const naSala = window.familia && familia.ativa();
     if (naSala) {
@@ -2326,9 +2379,9 @@ const pausaEsquecida = (p, agora = Date.now()) =>
   !(p.codigoSala && p.jeitoSala && p.jeitoSala.prazo && textoDoPrazo(p.jeitoSala.prazo)) &&
   agora - new Date(p.data).getTime() > PAUSA_ESQUECIDA;
 
-// (a de uma sala que expirou não conta: não dá mais para terminar)
+// (a de uma sala que expirou ou de um desafio largado não conta: não dá mais para terminar)
 function partidasEmPausa() {
-  return historico.filter(p => !partidaTerminada(p) && p.id !== partidaSalvaId && !pausaEsquecida(p) && !salaExpirou(p));
+  return historico.filter(p => !partidaTerminada(p) && p.id !== partidaSalvaId && !pausaEsquecida(p) && !salaExpirou(p) && !desafioLargado(p));
 }
 
 // No histórico: tira de uma vez as partidas em pausa esquecidas.
@@ -2394,11 +2447,12 @@ function abrirHistorico() {
     document.getElementById("media").textContent = media;
 
     // as em pausa vão em cima (dá para continuar qualquer uma); depois as de
-    // sala que expirou (não dá mais para terminar) e as terminadas
+    // sala que expirou e os desafios largados (não dá mais para terminar) e as terminadas
     const pelaMetade = historico.filter(p => !partidaTerminada(p));
     const grupos = [
-      ["Em pausa", pelaMetade.filter(p => !salaExpirou(p))],
+      ["Em pausa", pelaMetade.filter(p => !salaExpirou(p) && !desafioLargado(p))],
       ["Sala expirou", pelaMetade.filter(p => salaExpirou(p))],
+      ["Desafios largados", pelaMetade.filter(p => !salaExpirou(p) && desafioLargado(p))],
       ["Terminadas", historico.filter(p => partidaTerminada(p))]
     ].filter(([, lista]) => lista.length);
     const ordem = grupos.flatMap(([, lista]) => lista);
@@ -2433,7 +2487,8 @@ function abrirHistorico() {
         ficha.style.setProperty("--cor-jogador", "#d99a12");
         ficha.style.setProperty("--listra", "#fff3cf");
       }
-      ficha.textContent = partida.sala && partida.sala.posicao ? `${partida.sala.posicao}º` : "";
+      const posicao = (partida.sala && partida.sala.posicao) || (podioDoDesafio(partida) && partida.desafio.posicao);
+      ficha.textContent = posicao ? `${posicao}º` : "";
       if (ehRecorde) ficha.innerHTML = icone("estrela");
 
       // embaixo: barrinha de quanto ficou acima ou abaixo da média, e a
@@ -2453,6 +2508,7 @@ function abrirHistorico() {
       const terminada = partidaTerminada(partida);
       if (!terminada) botao.classList.add("em-pausa");
       const expirou = !terminada && salaExpirou(partida);
+      const largado = desafioLargado(partida);
       const prazo = !terminada && !expirou && partida.codigoSala && textoDoPrazo(partida.jeitoSala && partida.jeitoSala.prazo);
       if (terminada) comparar.append(barra, doRecorde);
       else comparar.append(elemento("span", "casas-feitas",
@@ -2463,15 +2519,19 @@ function abrirHistorico() {
       if (!terminada) {
         // etiqueta: dá para continuar (o prazo da sala vai na linha de baixo),
         // ou a sala expirou e não dá mais
-        const etiqueta = elemento("small", expirou ? "pela-metade expirou" : "pela-metade");
-        etiqueta.innerHTML = icone(expirou ? "cadeado" : "ampulheta");
-        etiqueta.append(expirou ? "sala expirou" : partida.id === partidaSalvaId ? "na tabela agora" : "em pausa");
+        const etiqueta = elemento("small", expirou || largado ? "pela-metade expirou" : "pela-metade");
+        etiqueta.innerHTML = icone(expirou || largado ? "cadeado" : "ampulheta");
+        etiqueta.append(expirou ? "sala expirou" : largado ? "desistiu" : partida.id === partidaSalvaId ? "na tabela agora" : "em pausa");
         esquerda.appendChild(etiqueta);
       }
       if (partida.sala) {
         const infoSala = elemento("small", partida.sala.posicao === 1 ? "sala-info venceu" : "sala-info");
         mostrarTextoDaSala(infoSala, partida.sala);
         esquerda.appendChild(infoSala);
+      } else if (partida.desafio) {
+        const infoDesafio = elemento("small", posicao === 1 ? "sala-info venceu" : "sala-info");
+        mostrarTextoDoDesafio(infoDesafio, partida);
+        esquerda.appendChild(infoDesafio);
       } else if (!terminada && (partida.jogadoresSala || partida.codigoSala)) {
         // em pausa, de uma sala: com quem era (ou, sem os nomes, o código da sala)
         const comQuem = elemento("small", "sala-info sala-com", textoComQuem(partida));
@@ -2488,6 +2548,11 @@ function abrirHistorico() {
 
   mostrarTela("tela-historico");
   completarNomesDasPausadas();
+  // em cima, os desafios para jogar; e os resultados que faltam dos desafios jogados
+  if (window.familia && familia.desenharDesafiosParaJogar) {
+    familia.desenharDesafiosParaJogar();
+    familia.atualizarDesafiosDoHistorico();
+  }
 }
 
 // "com Gi Custodio, Isabela e Nathan" (de 4 em diante: "com Ana, Bia, Caio e mais 2");
@@ -2563,15 +2628,16 @@ function abrirPartida(id) {
 
   document.getElementById("titulo-partida").textContent = formatarDataCurta(partidaAberta.data);
   const infoSala = document.getElementById("sala-partida");
-  mostrarTextoDaSala(infoSala, partidaAberta.sala);
-  infoSala.hidden = !partidaAberta.sala;
-  document.getElementById("ver-podio-partida").hidden = !(partidaAberta.sala && partidaAberta.sala.podio);
+  if (!partidaAberta.sala && partidaAberta.desafio) mostrarTextoDoDesafio(infoSala, partidaAberta);
+  else mostrarTextoDaSala(infoSala, partidaAberta.sala);
+  infoSala.hidden = !partidaAberta.sala && !partidaAberta.desafio;
+  document.getElementById("ver-podio-partida").hidden = !podioDaPartida(partidaAberta);
   // só partida que ficou pela metade sai do histórico; terminada fica (recorde, ranking, estatísticas)
   document.getElementById("excluir-partida").hidden = partidaTerminada(partidaAberta);
   // pela metade: dá para continuar (e voltar para a sala, se era de uma),
   // menos se a sala expirou
   const expirou = salaExpirou(partidaAberta);
-  document.getElementById("continuar-partida").hidden = partidaTerminada(partidaAberta) || expirou;
+  document.getElementById("continuar-partida").hidden = partidaTerminada(partidaAberta) || expirou || desafioLargado(partidaAberta);
   const prazo = !partidaTerminada(partidaAberta) && !expirou && partidaAberta.codigoSala &&
     textoDoPrazo(partidaAberta.jeitoSala && partidaAberta.jeitoSala.prazo);
   const avisoPrazo = document.getElementById("prazo-partida");
@@ -2640,6 +2706,7 @@ function bloco(titulo, subtitulo) {
 function abrirEstatisticas() {
   const area = document.getElementById("estatisticas");
   area.innerHTML = "";
+  if (window.familia && familia.atualizarDesafiosDoHistorico) familia.atualizarDesafiosDoHistorico(); // ("você contra cada um")
 
   if (historico.length === 0) {
     area.appendChild(estadoVazio("Sem estatísticas ainda", "Termine uma partida para ver médias, recordes e destaques."));
@@ -5471,8 +5538,8 @@ function podeJogarAgora() {
 }
 
 // ---------- você contra cada um ----------
-// Nas partidas em sala guardadas neste celular (cada celular só tem as salas em
-// que jogou), quantas vezes você ficou na frente de cada pessoa.
+// Nas partidas em sala e nos desafios do histórico, quantas vezes você ficou na
+// frente de cada pessoa (só conta quem terminou). tipo: "sala", "desafio" ou os dois.
 
 const normalizarNome = nome => String(nome).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .toLowerCase().trim().replace(/\s+/g, " ");
@@ -5480,8 +5547,9 @@ const normalizarNome = nome => String(nome).normalize("NFD").replace(/[\u0300-\u
 // Cada pessoa é achada pela identidade (que não muda quando ela troca de nome).
 // Partidas de antes da identidade só têm o nome: se esse nome já apareceu com
 // uma identidade em outra partida, contam para a mesma pessoa.
-function confrontos(partidas) {
-  const salas = partidas.map(p => p.sala && p.sala.podio)
+function confrontos(partidas, tipo = "todos") {
+  const podioDe = p => (tipo !== "desafio" && p.sala && p.sala.podio) || (tipo !== "sala" && !p.sala && podioDoDesafio(p)) || null;
+  const salas = partidas.map(podioDe)
     .filter(podio => podio && Array.isArray(podio.terminaram) && podio.terminaram.some(j => j.eu));
   const identidadeDoNome = new Map();
   for (const podio of salas) {
@@ -5489,7 +5557,7 @@ function confrontos(partidas) {
   }
   const porPessoa = new Map();
   for (const p of partidas) {
-    const podio = p.sala && p.sala.podio;
+    const podio = podioDe(p);
     if (!podio || !Array.isArray(podio.terminaram)) continue;
     const eu = podio.terminaram.find(j => j.eu);
     if (!eu) continue;
@@ -5519,7 +5587,7 @@ function blocoConfrontos(partidas) {
   if (!lista.length) return null;
   const caixa = elemento("div", "bloco confrontos"); // div: "section" no app é uma tela inteira
   caixa.appendChild(elemento("h2", "", "Você contra cada um"));
-  caixa.appendChild(elemento("p", "subtitulo", "Nas partidas em sala deste aparelho. Placar: você × a pessoa."));
+  caixa.appendChild(elemento("p", "subtitulo", "Nas partidas em sala e nos desafios. Placar: você × a pessoa."));
   const ul = elemento("ul", "lista-confrontos");
   const meuNome = (lerUsuario() || {}).nome || nomeJogador || "Você";
   for (const c of lista) {

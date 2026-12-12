@@ -3012,6 +3012,11 @@ button.podio-nome {
 }
 .inicio-grade .icone { width: 26px; height: 26px; margin: 0; color: var(--acento); }
 :root[data-theme="dark"] .inicio-grade .icone { color: var(--vez); }
+/* o último ocupa a linha toda, com o ícone ao lado */
+.inicio-grade .inicio-largo { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 10px; padding: 12px 6px; }
+/* o número (pedidos de amizade, desafios para jogar) no canto do botão */
+.inicio-grade button { position: relative; }
+.inicio-grade .amigos-contador { position: absolute; top: 8px; right: 10px; margin: 0; }
 
 .inicio-resumo { width: 100%; margin: 4px 0 0; }
 
@@ -4271,7 +4276,9 @@ button.mais-pessoa {
 }
 .faixa-desafio .icone { flex: none; color: var(--acento); }
 .fim-desafio { margin: 4px 0 0; font-weight: 700; }
-li.desafio-feito .nome-sala { white-space: normal; }
+/* desafios para jogar, em cima no histórico */
+.historico-desafios { margin-bottom: 10px; }
+.historico-desafios h2 { margin-bottom: 8px; }
 
 /* dica de jogada (janela dos dados) */
 .dados-dica {

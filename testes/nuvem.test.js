@@ -65,3 +65,18 @@ test("aplicar: entra no histórico em ordem de data e não apaga o que chegou no
   assert.deepEqual(JSON.parse(rodar("JSON.stringify(historico.map(p => p.id))")), [4000, 3000, 2000, 1000]);
   assert.deepEqual(JSON.parse(armazenado.get("yam-historico")).map(p => p.id), [4000, 3000, 2000, 1000]);
 });
+
+test("desafio que mudou nos dois lados: fica o que sabe mais (o pódio fechado)", () => {
+  const { app } = carregarApp();
+  const sem = partida(1000, { desafio: { codigo: "abcd2345", contra: ["Bia"] } });
+  const fechado = partida(1000, { desafio: { codigo: "abcd2345", contra: ["Bia"], fechado: true, posicao: 1,
+    podio: { titulo: "Ana venceu!", terminaram: [{ nome: "Ana", total: 3, posicao: 1, eu: true }], naoTerminaram: [] } } });
+  // a nuvem sabe mais: chega aqui
+  const r = m(app, [sem], { 1000: daNuvem(fechado) }, []);
+  assert.equal(r.atualizar.length, 1);
+  assert.equal(r.atualizar[0].desafio.fechado, true);
+  // aqui sabe mais: vai para a nuvem
+  const r2 = m(app, [fechado], { 1000: daNuvem(sem) }, []);
+  assert.equal(r2.atualizar.length, 0);
+  assert.equal(r2.enviar[1000].desafio.fechado, true);
+});

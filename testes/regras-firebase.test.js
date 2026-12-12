@@ -362,7 +362,9 @@ test("regras: desafio — só o dono cria, para amigos; cada um grava o próprio
   assert.equal(await gravar("uidSa", "desafios/abcd2345/resultados/jsa", { ...resultado, total: 5000 }), "negado");
   assert.equal(await gravar("uidSa", "desafios/abcd2345/resultados/jsa", resultado), "ok");
   assert.equal(await gravar("uidSa", "desafios/abcd2345/resultados/jsa", { ...resultado, total: 900 }), "negado", "uma vez só");
-  assert.equal(await gravar("uidRa", "desafios/abcd2345/resultados/jra", { nome: "Ra", total: 650, em }), "ok");
+  assert.equal(await gravar("uidRa", "desafios/abcd2345/resultados/jra", { nome: "Ra", total: 650, em, valores: { "x": "1" } }), "negado", "tabela com casa estranha");
+  assert.equal(await gravar("uidRa", "desafios/abcd2345/resultados/jra", { nome: "Ra", total: 650, em, valores: { "15-3": "80a" } }), "negado", "tabela com valor estranho");
+  assert.equal(await gravar("uidRa", "desafios/abcd2345/resultados/jra", { nome: "Ra", total: 650, em, valores: { "0-0": "3", "15-3": "80" } }), "ok", "com a tabela");
   assert.equal(await apagar("uidSa", "desafiosRecebidos/jsa/abcd2345"), "ok");
   assert.equal(await apagar("uidSa", "desafios/abcd2345"), "negado", "só quem criou apaga");
   assert.equal(await apagar("uidRa", "desafios/abcd2345"), "ok");
