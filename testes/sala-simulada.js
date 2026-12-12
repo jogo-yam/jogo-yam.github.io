@@ -75,6 +75,7 @@ class Banco {
     this.recusadas = [];
     this.emails = new Map(); // login com email: email -> { senha, uid } (o mesmo para todos os celulares)
     this.linksDeSenha = [];  // emails que pediram "esqueci a senha"
+    this.confirmacoes = [];  // emails que receberam o link de confirmar
   }
 
   ler(caminho) { return copia(pegar(this.arvore, caminho)); }
@@ -151,7 +152,8 @@ class Banco {
     const usuario = { uid, getIdToken: async () => `token-${uid}`, providerData: [] };
     const auth = { currentUser: usuario };
     const erroDeLogin = codigo => Object.assign(new Error(codigo), { code: codigo });
-    const comEmail = (u, email) => Object.assign(u, { email, providerData: [{ providerId: "password", email }] });
+    const comEmail = (u, email) => Object.assign(u, { email, emailVerified: !!(banco.emails.get(email) || {}).confirmado,
+      providerData: [{ providerId: "password", email }] });
     const caminhoDe = r => partes(r.caminho).join("/");
     const comoUpdate = (r, valores) => {
       const mudancas = {};
@@ -180,6 +182,17 @@ class Banco {
         return { user: auth.currentUser };
       },
       sendPasswordResetEmail: async (_, email) => { banco.linksDeSenha.push(email); },
+      sendEmailVerification: async user => { banco.confirmacoes.push(user.email); },
+      reload: async user => { if (user.email) user.emailVerified = !!(banco.emails.get(user.email) || {}).confirmado; },
+      reauthenticateWithCredential: async (user, cred) => {
+        const c = banco.emails.get(cred.email);
+        if (!c || c.uid !== user.uid || c.senha !== cred.senha) throw erroDeLogin("auth/invalid-credential");
+        return { user };
+      },
+      unlink: async (user, provedor) => {
+        if (provedor === "password") banco.emails.delete(user.email);
+        return Object.assign(user, { email: null, emailVerified: false, providerData: [] });
+      },
       deleteUser: async user => {
         for (const [email, c] of banco.emails) if (c.uid === user.uid) banco.emails.delete(email);
         auth.currentUser = null;
@@ -242,7 +255,8 @@ function fonteDoFamilia() {
   const fonte = lerArquivo("familia.js").replace(/^import\s*\{[^}]*\}\s*from\s*"[^"]+";\s*$/gm, "");
   if (/^import /m.test(fonte)) throw new Error("sobrou import no familia.js");
   const nomes = ["initializeApp", "getAuth", "signInAnonymously", "onAuthStateChanged", "EmailAuthProvider", "linkWithCredential",
-    "signInWithEmailAndPassword", "sendPasswordResetEmail", "deleteUser", "getDatabase", "ref", "get", "set",
+    "signInWithEmailAndPassword", "sendPasswordResetEmail", "deleteUser", "sendEmailVerification", "reload",
+    "reauthenticateWithCredential", "unlink", "getDatabase", "ref", "get", "set",
     "update", "remove", "onValue", "onDisconnect", "runTransaction", "serverTimestamp",
     "query", "orderByChild", "startAt", "endAt", "limitToFirst"];
   // (o app.js tem funções com alguns desses nomes: por isso vêm como parâmetros)

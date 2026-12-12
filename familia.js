@@ -5,7 +5,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInAnonymously, onAuthStateChanged, EmailAuthProvider, linkWithCredential,
-  signInWithEmailAndPassword, sendPasswordResetEmail, deleteUser
+  signInWithEmailAndPassword, sendPasswordResetEmail, deleteUser, sendEmailVerification, reload,
+  reauthenticateWithCredential, unlink
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getDatabase, ref, get, set, update, remove, onValue, onDisconnect, runTransaction, serverTimestamp
@@ -564,6 +565,8 @@ async function trocarNome(novo) {
 // id } guarda o nome e o código, que só essa conta lê. Em outro aparelho,
 // entrar com o email traz o nome e o código e faz a mesma recuperação do
 // código (recuperar). Esqueceu a senha: o Firebase manda um link por email.
+// Para saber que o email é dela mesmo, ao cadastrar vai um link de confirmação
+// (entrar funciona sem confirmar; Mais fica lembrando, e dá para trocar o email).
 
 function emailDaConta() {
   const user = auth.currentUser;
@@ -595,6 +598,7 @@ function erroDoEmail(e) {
   if (/operation-not-allowed|admin-restricted/.test(c)) return "O login com email ainda não está ligado no servidor do YAM.";
   if (/provider-already-linked/.test(c)) return "Este aparelho já entra com email.";
   if (/user-disabled/.test(c)) return "Essa conta foi desativada.";
+  if (/requires-recent-login/.test(c)) return "Por segurança, entre de novo com o email e a senha e tente outra vez.";
   return mensagemDeErro(e);
 }
 
@@ -616,6 +620,66 @@ async function cadastrarEmail(email, senha) {
   } catch {
     // o email já vale; o nome e o código vão na próxima vez que o app abrir com internet
   }
+  await mandarConfirmacao().catch(() => {}); // (dá para reenviar em Mais)
+  mostrarUsuario();
+  return emailDaConta();
+}
+
+const emailConfirmado = () => !!(auth.currentUser && auth.currentUser.emailVerified);
+
+// O link "confirme seu email" (de novo, se a pessoa pedir).
+async function mandarConfirmacao() {
+  const user = auth.currentUser;
+  if (!user || emailDaConta() === null) throw new Error("Este aparelho ainda não entra com email.");
+  auth.languageCode = "pt-BR";
+  try {
+    await sendEmailVerification(user);
+  } catch (e) {
+    throw new Error(erroDoEmail(e));
+  }
+}
+
+// A pessoa já tocou no link? (o Firebase só conta depois de recarregar a conta)
+async function conferirEmail() {
+  const user = auth.currentUser;
+  if (!user || emailDaConta() === null || user.emailVerified) return emailConfirmado();
+  try { await reload(user); } catch {}
+  mostrarUsuario();
+  return emailConfirmado();
+}
+
+// Email digitado errado: confere a senha, solta o email de antes e liga o
+// certo (a mesma conta, o mesmo uid; a senha continua a mesma). Se o novo não
+// der, o de antes volta.
+async function trocarEmail(novo, senha) {
+  const user = auth.currentUser;
+  const antigo = emailDaConta();
+  if (!user || antigo === null) throw new Error("Este aparelho ainda não entra com email.");
+  novo = String(novo).trim();
+  if (novo.toLowerCase() === antigo.toLowerCase()) throw new Error("Esse já é o email cadastrado.");
+  await precisaDeConexao();
+  try {
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(antigo, String(senha)));
+  } catch (e) {
+    if (/wrong-password|invalid-credential|invalid-login-credentials/.test(String((e && e.code) || e))) {
+      throw new Error("A senha não confere. Confira e tente de novo.");
+    }
+    throw new Error(erroDoEmail(e));
+  }
+  try {
+    await unlink(user, "password");
+  } catch (e) {
+    throw new Error(erroDoEmail(e));
+  }
+  try {
+    await linkWithCredential(user, EmailAuthProvider.credential(novo, String(senha)));
+  } catch (e) {
+    await linkWithCredential(user, EmailAuthProvider.credential(antigo, String(senha))).catch(() => {});
+    mostrarUsuario();
+    throw new Error(erroDoEmail(e));
+  }
+  await mandarConfirmacao().catch(() => {});
+  guardarConta().catch(() => {});
   mostrarUsuario();
   return emailDaConta();
 }
@@ -4130,6 +4194,7 @@ window.familia = {
   criarDesafio, jogarDesafio, resultadoDoDesafio, lerResultadosDoDesafio, textoDoDesafio, abrirPerfil, fecharPerfil,
   desenharDesafiosParaJogar, atualizarDesafiosDoHistorico,
   emailDaConta, cadastrarEmail, entrarComEmail, esqueciASenha,
+  emailConfirmado, mandarConfirmacao, conferirEmail, trocarEmail,
   jogadoresNaSala: () => (partida ? jogadoresDe(partida).filter(j => !dispensadosDe(partida)[j.uid]).length : 0),
   soDadosDoApp: () => !!(sessao && partida && !partida.revelada && !partida.encerrada && soDadosDaSala()),
   ativa: () => !!sessao,

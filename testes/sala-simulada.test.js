@@ -868,6 +868,14 @@ test("conta com email: cadastrar num aparelho e entrar com o email no outro traz
   assert.equal(banco.ler("usuarios/ana/dono"), "uidAna");
   await assert.rejects(ana.familia('cadastrarEmail("ana@exemplo.com", "senha-da-ana")'), /já entra com email/);
 
+  // a confirmação: o link vai ao cadastrar; depois que a pessoa toca nele, o app fica sabendo
+  assert.deepEqual(banco.confirmacoes, ["ana@exemplo.com"]);
+  assert.equal(ana.familia("emailConfirmado()"), false);
+  await ana.familia("mandarConfirmacao()");
+  assert.equal(banco.confirmacoes.length, 2, "reenviar");
+  banco.emails.get("ana@exemplo.com").confirmado = true;
+  assert.equal(await ana.familia("conferirEmail()"), true);
+
   // outro aparelho, sem nada: senha errada não entra; a certa traz tudo de volta
   const novo = celular(banco, "uidNovo", "");
   await assert.rejects(novo.familia('entrarComEmail("ana@exemplo.com", "errada")'), /não confere/);
@@ -884,6 +892,22 @@ test("conta com email: cadastrar num aparelho e entrar com o email no outro traz
   comId(banco, bia, "jbia");
   await assert.rejects(bia.familia('cadastrarEmail("ana@exemplo.com", "outra-senha")'), /já está cadastrado/);
   assert.equal(banco.ler("contas/uidBia"), null);
+
+  // email digitado errado: troca pelo certo (com a senha), na mesma conta; o novo também recebe o link
+  const errado = celular(banco, "uidCaio", "Caio");
+  comId(banco, errado, "jcaio");
+  await errado.familia('cadastrarEmail("caio@gmial.com", "senha-do-caio")');
+  await assert.rejects(errado.familia('trocarEmail("caio@gmail.com", "errada")'), /senha não confere/);
+  assert.equal(errado.familia("emailDaConta()"), "caio@gmial.com", "senha errada não muda nada");
+  await assert.rejects(errado.familia('trocarEmail("ana@exemplo.com", "senha-do-caio")'), /já está cadastrado/);
+  assert.equal(errado.familia("emailDaConta()"), "caio@gmial.com", "email dos outros: o de antes volta");
+  assert.equal(await errado.familia('trocarEmail("caio@gmail.com", "senha-do-caio")'), "caio@gmail.com");
+  assert.equal(errado.familia("auth.currentUser.uid"), "uidCaio", "a mesma conta");
+  assert.ok(!banco.emails.has("caio@gmial.com") && banco.emails.get("caio@gmail.com").uid === "uidCaio");
+  assert.equal(banco.confirmacoes[banco.confirmacoes.length - 1], "caio@gmail.com");
+  const caioNovo = celular(banco, "uidCaioNovo", "");
+  await caioNovo.familia('entrarComEmail("caio@gmail.com", "senha-do-caio")');
+  assert.equal(JSON.parse(caioNovo.rodar("JSON.stringify(lerUsuario())")).nome, "Caio");
 
   // esqueci a senha: o link vai para o email
   await novo.familia('esqueciASenha("ana@exemplo.com")');

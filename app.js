@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 161;
+const VERSAO = 162;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2199,6 +2199,7 @@ function voltarDasRegras() {
 // Tela "Mais": nome, tema, como jogar, convidar e backup.
 function abrirMais() {
   if (window.familia) familia.amizadesMudaram(); // (o número de pedidos de amizade)
+  if (window.familia && familia.conferirEmail) familia.conferirEmail(); // (já confirmou o email?)
   mostrarUltimoBackup();
   conferirVersaoNova(); // quem abre o Mais costuma estar olhando a versão
   mostrarTela("tela-mais");
@@ -3178,6 +3179,7 @@ function mostrarUsuario() {
   document.getElementById("botao-cadastrar-email").hidden = email !== null;
   document.getElementById("email-ligado").hidden = typeof email !== "string";
   if (typeof email === "string") document.getElementById("email-valor").textContent = email;
+  document.getElementById("email-pendente").hidden = typeof email !== "string" || familia.emailConfirmado();
 }
 
 // ---------- entrar com email e senha ----------
@@ -3195,19 +3197,24 @@ function emailLiberado() {
 const pareceEmail = texto => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(texto);
 let modoEmail = "entrar";
 
-// modo: "cadastrar" (em Mais, quem tem nome de usuário) ou "entrar" (outro aparelho)
+// modo: "cadastrar" (em Mais, quem tem nome de usuário), "entrar" (outro
+// aparelho) ou "trocar" (em Mais, o email foi digitado errado)
+const JANELA_EMAIL = {
+  cadastrar: ["Entrar também com email", "Se trocar de aparelho ou perder o código, você entra com o email e a senha, e seu nome e suas partidas voltam. O código continua valendo.", "Cadastrar"],
+  entrar: ["Entrar com email", "Use o email e a senha que você cadastrou em Mais, no outro aparelho: seu nome e suas partidas voltam.", "Entrar"],
+  trocar: ["Trocar o email", "Digite o email certo e a sua senha (ela continua a mesma). Vamos mandar um link para confirmar o email novo.", "Trocar"]
+};
 function abrirEmail(modo) {
   modoEmail = modo;
-  const cadastrar = modo === "cadastrar";
+  const [titulo, dica, botao] = JANELA_EMAIL[modo];
   const porCima = !document.getElementById("boas-vindas").hidden;
   fecharRecuperar();
-  document.getElementById("email-titulo").textContent = cadastrar ? "Entrar também com email" : "Entrar com email";
-  document.getElementById("email-dica").textContent = cadastrar
-    ? "Se trocar de aparelho ou perder o código, você entra com o email e a senha, e seu nome e suas partidas voltam. O código continua valendo."
-    : "Use o email e a senha que você cadastrou em Mais, no outro aparelho: seu nome e suas partidas voltam.";
-  document.getElementById("email-senha").setAttribute("autocomplete", cadastrar ? "new-password" : "current-password");
-  document.getElementById("email-confirmar").textContent = cadastrar ? "Cadastrar" : "Entrar";
-  document.getElementById("email-esqueci").hidden = cadastrar;
+  document.getElementById("email-titulo").textContent = titulo;
+  document.getElementById("email-dica").textContent = dica;
+  document.getElementById("email-senha").setAttribute("autocomplete", modo === "cadastrar" ? "new-password" : "current-password");
+  document.getElementById("email-senha").placeholder = modo === "cadastrar" ? "Pelo menos 6 letras ou números" : "Sua senha";
+  document.getElementById("email-confirmar").textContent = botao;
+  document.getElementById("email-esqueci").hidden = modo !== "entrar";
   document.getElementById("email-campo").value = "";
   document.getElementById("email-senha").value = "";
   document.getElementById("email-erro").textContent = "";
@@ -3233,13 +3240,19 @@ async function confirmarEmail(evento) {
   if (!window.familia) { erro.textContent = "Precisa de internet. Confira a conexão e tente de novo."; return; }
   const botao = document.getElementById("email-confirmar");
   botao.disabled = true;
-  erro.textContent = modoEmail === "cadastrar" ? "Cadastrando…" : "Entrando…";
+  erro.textContent = { cadastrar: "Cadastrando…", entrar: "Entrando…", trocar: "Trocando…" }[modoEmail];
   try {
     if (modoEmail === "cadastrar") {
       await familia.cadastrarEmail(email, senha);
       fecharEmail();
       mostrarUsuario();
-      avisar("Em outro aparelho, toque em \"Já tem nome de usuário?\" e depois em Entrar com email e senha. O código continua valendo.", "Email cadastrado!");
+      avisar(`Mandamos um link para ${email}: toque nele para confirmar que o email é seu (olhe também o spam). ` +
+        "Em outro aparelho, toque em \"Já tem nome de usuário?\" e depois em Entrar com email e senha. O código continua valendo.", "Email cadastrado!");
+    } else if (modoEmail === "trocar") {
+      await familia.trocarEmail(email, senha);
+      fecharEmail();
+      mostrarUsuario();
+      avisar(`Agora você entra com ${email}. Mandamos um link para ele: toque para confirmar (olhe também o spam).`, "Email trocado");
     } else {
       const chegaram = await familia.entrarComEmail(email, senha);
       const nasBoasVindas = !document.getElementById("boas-vindas").hidden;
@@ -3266,6 +3279,23 @@ async function esqueciSenha() {
     erro.textContent = e.message;
   }
 }
+
+// Em Mais: o link de confirmar o email, de novo.
+async function reenviarConfirmacao() {
+  const email = window.familia && familia.emailDaConta ? familia.emailDaConta() : null;
+  if (!email) return;
+  try {
+    await familia.mandarConfirmacao();
+    avisar(`Mandamos de novo para ${email}. Olhe também o spam. Se o email estiver errado, toque em Trocar o email.`, "Link enviado");
+  } catch (e) {
+    avisar(e.message, "Não deu para mandar o link");
+  }
+}
+
+// Voltou ao app (talvez depois de tocar no link do email): confere a confirmação.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && window.familia && familia.conferirEmail) familia.conferirEmail();
+});
 
 // Em Mais, quem já entra com email: o link para criar uma senha nova vai para o email.
 async function mudarSenha() {
