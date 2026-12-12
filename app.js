@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 158;
+const VERSAO = 159;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4650,7 +4650,7 @@ function desenharDados(rolando = []) {
   botao.className = fim ? "" : "principal";
   botao.hidden = fim && !marcar.hidden;
 
-  // a dica (ou o botão "Ver dica"), em cima da soma dos dados
+  // a dica (ou o botão "Ver dica"), embaixo da soma dos dados
   if (dicaDisponivel() && !rolando.length) desenharDica();
   else document.getElementById("dados-dica").hidden = true;
 }

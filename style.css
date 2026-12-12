@@ -1680,8 +1680,8 @@ button:disabled {
 }
 
 .dados-valem {
-  min-height: 2.8em;
-  margin: 4px 0 12px;
+  min-height: 1.4em;
+  margin: 4px 0 6px;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
@@ -4275,7 +4275,7 @@ li.desafio-feito .nome-sala { white-space: normal; }
 
 /* dica de jogada (janela dos dados) */
 .dados-dica {
-  margin: 4px 0 6px;
+  margin: 0 0 12px;
   font-weight: 600;
   padding: 8px 12px;
   border-radius: 12px;
@@ -4286,6 +4286,8 @@ li.desafio-feito .nome-sala { white-space: normal; }
 .dados-dica button.link { display: block; margin: 6px auto 0; padding: 4px 8px; font-weight: 700; }
 .dados-dica .dica-icone .icone { margin-right: 4px; vertical-align: -3px; color: var(--acento); }
 .dados-dica.fechada { padding: 0; background: none; text-align: center; }
+/* sem a caixa da dica (rolando): o espaço antes dos botões fica na soma */
+.dados-valem:has(+ .dados-dica[hidden]) { margin-bottom: 12px; }
 .dados-dica.fechada button.link { margin: 0 auto; }
 .dados-dica.fechada button.link .icone { margin-right: 4px; vertical-align: -3px; }
 
