@@ -2926,6 +2926,10 @@ function acompanharVez() {
   atualizarBarraVez();
 }
 
+// A notificação de quem joga em seguida (o título é "Sua vez no YAM!"): sem o
+// que a pessoa de antes marcou.
+const TEXTO_DA_VEZ = "Toque para jogar.";
+
 // semAviso: o servidor de avisos já foi chamado (app minimizado), não pede de novo.
 function passarVez(semAviso = false) {
   timerVez = null;
@@ -2943,7 +2947,7 @@ function passarVez(semAviso = false) {
   const ultima = ultimaJogadaFeita();
   // o aviso do próximo sai junto com a gravação, sem esperar o banco confirmar:
   // vai junto quantas casas eu tenho agora, e o servidor já conta com elas
-  if (!semAviso) avisarProximo(ultima ? textoDaJogada(nomeJogador, ultima.key, ultima.valor) : `${nomeJogador} jogou.`, agora);
+  if (!semAviso) avisarProximo(TEXTO_DA_VEZ, agora);
   update(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}`), {
     casas: agora, mesa: null,
     ultima: ultima ? { ...ultima, n: agora, em: serverTimestamp() } : null
@@ -2981,7 +2985,7 @@ function passarVezAgora() {
       body: JSON.stringify({
         codigo: sessao.codigo, token: tokenGuardado, esperar: true,
         gravar: { casas: agora, ultima: ultima ? { key: ultima.key, valor: ultima.valor, n: agora } : null },
-        texto: ultima ? textoDaJogada(nomeJogador, ultima.key, ultima.valor) : `${nomeJogador} jogou.`
+        texto: TEXTO_DA_VEZ
       }),
       keepalive: true
     }).catch(() => {});
@@ -3302,7 +3306,8 @@ function guardarPulosVistos(codigo, n) {
   } catch { /* sem guardar: só não avisa ao voltar */ }
 }
 
-// Avisos: "Sua vez!" e o que cada um marcou.
+// Avisos: "Sua vez!", quem entrou atrasado e a vez pulada. (O que cada um
+// marcou não aparece: cada um olha a própria tabela.)
 function avisarDaVez() {
   if (!comVez()) return;
   const uid = minhaUid();
@@ -3319,11 +3324,6 @@ function avisarDaVez() {
       mostrarLegenda([`${j.nome} entrou na partida`, j.atraso.agora
         ? (r === 1 ? "Vai jogar agora a rodada que perdeu. Depois, a vez segue." : `Vai jogar agora as ${r} rodadas que perdeu. Depois, a vez segue.`)
         : (r === 1 ? "Começa na rodada de agora e joga a que perdeu no final." : `Começa na rodada de agora e joga as ${r} que perdeu no final.`)]);
-    }
-    if (jogadasVistas && j.uid !== uid && j.ultima && n > (jogadasVistas[j.uid] || 0)) {
-      ultimoAviso = Date.now();
-      mostrarLegenda([textoDaJogada(j.nome, j.ultima.key, j.ultima.valor),
-        vez === uid ? "Agora é a sua vez!" : `Agora é a vez de ${nomeDe(vez)}.`]);
     }
   }
   jogadasVistas = vistas;
@@ -3357,7 +3357,7 @@ function avisarDaVez() {
   vezAnterior = vez;
 }
 
-// Faixa acima da tabela: de quem é a vez, os dados dela e a última jogada.
+// Faixa acima da tabela: de quem é a vez e os dados dela.
 function atualizarBarraVez() {
   atualizarBotaoDesfazer(); // o Desfazer depende de a vez ter passado ou não
   const barra = $("barra-vez");
@@ -3415,14 +3415,6 @@ function atualizarBarraVez() {
       acao.onclick = () => pularVez(vez);
     }
   }
-
-  // a jogada mais recente da sala
-  const ultima = jogadoresDe(partida).filter(j => j.ultima && j.ultima.key)
-    .sort((a, b) => (b.ultima.em || 0) - (a.ultima.em || 0))[0];
-  $("vez-ultima").textContent = ultima
-    ? (ultima.uid === uid ? textoDaJogada("Você", ultima.ultima.key, ultima.ultima.valor)
-      : textoDaJogada(ultima.nome, ultima.ultima.key, ultima.ultima.valor))
-    : (vez === uid ? "Você começa." : "Ninguém jogou ainda.");
 }
 
 // Os dados de quem está jogando rolam aqui também: mesmo som da sua rolagem, e

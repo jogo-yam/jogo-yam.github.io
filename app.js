@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 164;
+const VERSAO = 165;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -5639,14 +5639,6 @@ function ultimaJogadaFeita() {
 }
 
 // "Maria marcou 18 no 6 na descida (↓)" / "Maria riscou o F na coluna D"
-function textoDaJogada(nome, key, valor) {
-  const [linha, col] = key.split("-").map(Number);
-  const casa = linha <= 5 ? String(linha + 1) : siglaDaCasa(linha);
-  return Number(valor) === 0
-    ? `${nome} riscou o ${casa} na ${NOMES_COLUNAS[col]}`
-    : `${nome} marcou ${valor} no ${casa} na ${NOMES_COLUNAS[col]}`;
-}
-
 // Anti-trapaça na sala: com "só os dados do app" ninguém digita pontos; e uma
 // casa já marcada não muda (errou agora? Desfazer, só a última jogada).
 function podeDigitarNaCasa(valorAtual) {

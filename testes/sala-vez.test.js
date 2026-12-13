@@ -46,12 +46,6 @@ test("casas marcadas contam número e riscado, não os totais", () => {
   assert.equal(app.casasMarcadas({ "0-0": "3", "9-1": "0", "6-0": "3", "15-3": "" }), 2);
 });
 
-test("o que os outros veem da sua jogada", () => {
-  assert.equal(app.textoDaJogada("Maria", "5-0", 18), "Maria marcou 18 no 6 na descida (↓)");
-  assert.equal(app.textoDaJogada("Maria", "10-2", 0), "Maria riscou o F na coluna D");
-  assert.equal(app.textoDaJogada("João", "15-3", 80), "João marcou 80 no YAM na coluna S");
-});
-
 // ---------- você contra cada um ----------
 
 const partidaEmSala = (data, terminaram) => ({ id: Date.parse(data), data, total: 0, valores: {}, sala: { podio: { terminaram } } });

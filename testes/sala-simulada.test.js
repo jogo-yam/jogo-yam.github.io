@@ -470,7 +470,7 @@ test("sala simulada: convidar quem já tem o app (a pessoa toca em Entrar e cai 
 
 test("sala simulada: o resumo da barra e o aviso da vez saindo junto com a jogada", async () => {
   const banco = new Banco();
-  const { codigo, ana, bia } = await salaComTres(banco);
+  const { codigo, ana, bia, caio } = await salaComTres(banco);
   assert.equal(ana.familia("textoDoStatus()"), "3 jogadores · um de cada vez", "sem \"0 terminaram\"");
   ana.marcar("0-0", 3);
   await assentar();
@@ -478,7 +478,12 @@ test("sala simulada: o resumo da barra e o aviso da vez saindo junto com a jogad
   assert.ok(pedido, "pediu o aviso do próximo");
   assert.equal(pedido.corpo.casas, 1, "com as casas de agora (o servidor não precisa esperar a gravação)");
   assert.equal(pedido.corpo.codigo, codigo);
+  assert.equal(pedido.corpo.texto, "Toque para jogar.", "a notificação não conta o que a Ana marcou");
   assert.equal(vezEm(bia), "uidBia");
+  // ninguém vê na tela o que a Ana marcou
+  for (const cel of [bia, caio]) {
+    assert.ok(!cel.legendas.some(l => /marcou|riscou/.test(l.join(" "))), `${cel.nome}: ${JSON.stringify(cel.legendas)}`);
+  }
 });
 
 test("sala simulada: partida em pausa de antes (sem os nomes) busca com quem era na sala", async () => {
