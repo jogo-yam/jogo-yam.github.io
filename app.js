@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 169;
+const VERSAO = 170;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4409,24 +4409,7 @@ function abrirDados() {
 }
 
 function fecharDados() {
-  clearTimeout(timerParaMarcar);
   document.getElementById("janela-dados").hidden = true;
-}
-
-// 3ª jogada: não dá mais para rolar, então, depois de ver os dados parados, a
-// janela fecha sozinha e a tabela já mostra onde marcar (com a dica na barra).
-let timerParaMarcar = null;
-function irParaMarcarDepois() {
-  clearTimeout(timerParaMarcar);
-  timerParaMarcar = setTimeout(() => {
-    if (!dadosAbertos() || rolandoDados || mesa.jogada < 3 || dadosBloqueados()) return;
-    marcarPelosDados();
-  }, 700);
-}
-
-function dadosAbertos() {
-  const janela = document.getElementById("janela-dados");
-  return !!janela && janela.hidden === false;
 }
 
 function novaVez() {
@@ -4483,7 +4466,6 @@ function rolarDados() {
     desenharDados();
     vibrar(30);
     avisarMesa();
-    if (mesa.jogada >= 3) irParaMarcarDepois();
   }, 700); // 0,62 s da queda + até 40 ms de atraso de cada dado
 }
 

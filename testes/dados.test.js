@@ -190,20 +190,11 @@ test("sem rolar de novo antes de anotar: a mesa fica guardada", async () => {
   assert.equal(rodar("dadosParaNovaVez"), false, "desfez: não dá para rolar de novo");
 });
 
-test("abrir os dados no começo da vez já rola; depois da 3ª jogada, vai sozinho para o Onde marcar", async () => {
+test("abrir os dados no começo da vez já rola; depois da 3ª jogada, a janela fica aberta até a pessoa tocar em Marcar", async () => {
   const { app, rodar } = carregarApp();
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const mesa = () => JSON.parse(rodar("JSON.stringify(mesa)"));
-  // a janela dos dados de mentira (aberta ou fechada) e o Marcar só anotado
-  rodar(`(() => {
-    let aberta = false;
-    const abrir = abrirDados, fechar = fecharDados;
-    dadosAbertos = () => aberta;
-    abrirDados = () => { aberta = true; abrir(); };
-    fecharDados = () => { aberta = false; fechar(); };
-    globalThis.__marcou = 0;
-    marcarPelosDados = () => { globalThis.__marcou++; aberta = false; };
-  })()`);
+  rodar("globalThis.__marcou = 0; marcarPelosDados = () => { globalThis.__marcou++; }");
   rodar("state = {}");
   app.novaVez();
   app.abrirDados();
@@ -211,20 +202,8 @@ test("abrir os dados no começo da vez já rola; depois da 3ª jogada, vai sozin
   await esperar(900);
   app.abrirDados();
   assert.equal(mesa().jogada, 1, "no meio da vez, abrir só mostra os dados");
-  app.rolarDados();
-  await esperar(900 + 900);
-  assert.equal(rodar("__marcou"), 0, "na 2ª ainda dá para rolar: fica nos dados");
-  app.rolarDados();
-  await esperar(900 + 900);
-  assert.equal(rodar("__marcou"), 1, "3ª jogada: foi sozinho para o Onde marcar");
-
-  // fechou a janela antes de os dados pararem: não abre o Onde marcar
-  app.novaVez();
-  app.abrirDados();
-  await esperar(900);
   app.rolarDados(); await esperar(900);
-  app.rolarDados();
-  app.fecharDados();
-  await esperar(900 + 900);
-  assert.equal(rodar("__marcou"), 1, "fechou: fica fechado");
+  app.rolarDados(); await esperar(900 + 900);
+  assert.equal(mesa().jogada, 3);
+  assert.equal(rodar("__marcou"), 0, "3ª jogada: não vai sozinho para o Onde marcar");
 });
