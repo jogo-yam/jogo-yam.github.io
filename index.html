@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=167">
+  <link rel="manifest" href="manifest.json?v=168">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=167">
+  <link rel="stylesheet" href="style.css?v=168">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -165,7 +165,7 @@
   <!-- em sala: código, quem terminou, sair (fora de sala fica escondida) -->
   <div id="familia-barra" class="familia-barra" hidden></div>
   <!-- desafio com os mesmos dados (fora dele fica escondida) -->
-  <p id="faixa-desafio" class="faixa-desafio" hidden></p>
+  <button type="button" id="faixa-desafio" class="faixa-desafio" hidden onclick="abrirRegras('regras-desafio')"></button>
 
   <!-- sala "cada um na sua vez": de quem é a vez, os dados dela e a última jogada -->
   <div id="barra-vez" class="barra-vez" role="status" hidden>
@@ -342,6 +342,45 @@
           O pódio aparece quando todos terminam.</li>
         <li>Suas partidas ficam no <strong>Histórico</strong>, com estatísticas.</li>
       </ul>
+    </div>
+
+    <div class="bloco" id="regras-desafio">
+      <h2><svg class="icone" aria-hidden="true"><use href="#i-alvo"/></svg>Desafio</h2>
+      <p>Uma partida contra amigos em que <strong>cada um joga quando puder</strong>, sem precisar
+        estar junto, e <strong>os dados são os mesmos para todos</strong>. A sorte é igual: ganha quem escolher melhor.</p>
+
+      <h3>Passo a passo</h3>
+      <ol class="lista-dicas">
+        <li>Na tela inicial, toque em <strong>Desafiar amigos</strong> e escolha o amigo. A sua partida começa na hora.</li>
+        <li>O amigo recebe um aviso e joga quando puder, em até <strong>30 dias</strong>:
+          em <strong>Histórico → Desafios para jogar</strong>.</li>
+        <li>Quando todos terminam, o <strong>pódio</strong> aparece no Histórico, com a tabela de cada um.
+          O desafio também vale no <strong>ranking</strong>.</li>
+      </ol>
+
+      <h3>Os mesmos dados</h3>
+      <p>A <strong>1ª jogada</strong> de cada vez cai igual para todo mundo: a 1ª vez de um começa igual
+        à 1ª vez do outro, a 2ª igual à 2ª, e assim até o fim.</p>
+      <p>Depois, cada um escolhe quais dados segurar. <strong>Quem segurar os mesmos dados vê cair os mesmos
+        números</strong>; quem segurar outros pode ver cair outra coisa.</p>
+
+      <h3>Exemplo</h3>
+      <p>Ana desafia Eva. Na 1ª vez, as duas tiram:</p>
+      <span class="exemplo-dados" data-faces="5,5,2,3,6" data-conta="0,1,2,3,4" data-rotulo="as duas"></span>
+      <p>Ana segura os dois 5 e joga os outros três. Eva segura só o 6 e joga os outros quatro.</p>
+      <span class="exemplo-dados" data-faces="5,5,2,3,6" data-conta="0,1" data-rotulo="Ana segura"></span>
+      <span class="exemplo-dados" data-faces="5,5,2,3,6" data-conta="4" data-rotulo="Eva segura"></span>
+      <p>Daí em diante cada uma segue o seu caminho e marca onde achar melhor. Na 2ª vez, as duas começam
+        de novo com os mesmos dados. No fim, Ana fez 905 e Eva, 948: Eva venceu porque escolheu melhor.</p>
+
+      <h3>Regras do desafio</h3>
+      <ul class="lista-dicas">
+        <li>Só com os <strong>dados do app</strong>: não dá para digitar os pontos.</li>
+        <li>O <strong>↶ Desfazer</strong> só vale antes de rolar de novo.</li>
+        <li>Largar no meio (começar outra partida ou entrar numa sala) conta como <strong>desistência</strong>.</li>
+      </ul>
+      <p class="nota"><strong>Sala ou desafio?</strong> Na sala, vocês jogam juntos, na mesma hora, cada um
+        com os seus dados. No desafio, cada um joga na sua hora, com os mesmos dados.</p>
     </div>
   </div>
 </section>
@@ -821,7 +860,9 @@
 <div id="janela-desafiar" class="janela" hidden onclick="if (event.target === this) familia.fecharDesafiar()">
   <div class="janela-caixa caixa-convidar" role="dialog" aria-modal="true" aria-labelledby="desafiar-titulo">
     <h2 id="desafiar-titulo">Desafiar amigos</h2>
-    <p class="dica">Vocês jogam com os mesmos dados, cada um quando puder. Você começa agora, e o pódio fica no Histórico.</p>
+    <p class="dica">Cada um joga quando puder, <strong>com os mesmos dados</strong>: ganha quem escolher melhor o que segurar
+      e onde marcar. Você começa agora; o amigo tem 30 dias para jogar.</p>
+    <button class="link desafiar-como" onclick="familia.fecharDesafiar(); abrirRegras('regras-desafio')">Como funciona o desafio?</button>
     <input id="desafiar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" aria-label="Procurar pelo nome" oninput="familia.desenharDesafiar()" hidden>
     <ul id="desafiar-lista" class="convidar-lista"></ul>
     <p id="desafiar-vazio" class="dica convidar-vazio" role="status" hidden></p>
@@ -870,6 +911,9 @@
   <div class="janela-caixa caixa-novidades" role="dialog" aria-modal="true" aria-labelledby="novidades-titulo">
     <h2 id="novidades-titulo">Novidades no YAM</h2>
     <ul class="lista-novidades">
+      <li data-desde="como-desafio-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-alvo"/></svg></span>
+        <span><strong>Como funciona o desafio</strong>Em Como jogar tem o passo a passo, com um exemplo de duas pessoas jogando com os mesmos dados.
+          <button class="link novidade-link" onclick="fecharNovidades(); abrirRegras('regras-desafio')">Ver agora</button></span></li>
       <li data-desde="desafiar-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-alvo"/></svg></span>
         <span><strong>Desafiar ficou mais fácil</strong>Toque em Desafiar amigos, na tela inicial, ou no Desafiar ao lado do amigo, em Amigos.</span></li>
       <li data-desde="desafiar-2026-12"><span class="novidade-icone"><svg class="icone" aria-hidden="true"><use href="#i-trofeu"/></svg></span>
@@ -976,8 +1020,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=167"></script>
-<script src="app.js?v=167"></script>
+<script src="dica.js?v=168"></script>
+<script src="app.js?v=168"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -991,7 +1035,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=167"></script>
+<script type="module" src="familia.js?v=168"></script>
 
 <!-- Service Worker -->
 <script>

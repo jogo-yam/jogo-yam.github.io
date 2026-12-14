@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 167;
+const VERSAO = 168;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2188,23 +2188,28 @@ function desenharExemplosDasRegras() {
 }
 
 // Um exemplo: { faces: "5,5,3,5,1", conta: "0,1,3", vale: "15" } (índices dos que contam).
-function desenharExemplo(caixa, { faces, conta, vale }) {
+// (rotulo: um texto no lugar do "= quanto vale", como no exemplo do desafio)
+function desenharExemplo(caixa, { faces, conta, vale, rotulo }) {
   const lista = faces.split(",").map(Number);
   const contam = conta.split(",").map(Number);
   const dados = elemento("span", "exemplo-faces");
   dados.innerHTML = lista.map(f => dadoMini(f)).join("");
   dados.querySelectorAll(".dado-mini").forEach((d, i) => d.classList.toggle("nao-conta", !contam.includes(i)));
+  const texto = rotulo || `= ${vale}`;
   caixa.setAttribute("role", "img");
-  caixa.setAttribute("aria-label", `Exemplo: ${lista.join(", ")} = ${vale}`);
-  caixa.append(dados, elemento("span", "exemplo-vale", `= ${vale}`));
+  caixa.setAttribute("aria-label", `Exemplo: ${lista.join(", ")}${rotulo ? `, ${rotulo}` : ` = ${vale}`}`);
+  caixa.append(dados, elemento("span", rotulo ? "exemplo-vale exemplo-rotulo" : "exemplo-vale", texto));
 }
 
-function abrirRegras() {
+// ancora: o id de um bloco para abrir já nele (ex.: "regras-desafio")
+function abrirRegras(ancora = null) {
   desenharExemplosDasRegras();
   const atual = telas.find(id => !document.getElementById(id).hidden);
   voltarDasRegrasPara = atual && atual !== "tela-regras" ? atual : telaPrincipal;
   mostrarTela("tela-regras");
-  document.querySelector("#tela-regras .regras").scrollTop = 0;
+  const caixa = document.querySelector("#tela-regras .regras");
+  const alvo = typeof ancora === "string" && document.getElementById(ancora);
+  caixa.scrollTop = alvo ? Math.max(0, alvo.getBoundingClientRect().top - caixa.getBoundingClientRect().top + caixa.scrollTop - 8) : 0;
 }
 
 function voltarDasRegras() {
@@ -4200,7 +4205,7 @@ function atualizarFaixaDoDesafio() {
   if (!faixa) return;
   const d = desafioDaTabela();
   faixa.hidden = !d;
-  if (d) faixa.innerHTML = `${icone("dado")}<span>Desafio com <strong></strong> · os mesmos dados para vocês</span>`;
+  if (d) faixa.innerHTML = `${icone("dado")}<span>Desafio com <strong></strong> · os mesmos dados para vocês</span>${icone("ajuda")}`;
   if (d) faixa.querySelector("strong").textContent = juntarNomesDoDesafio(d.contra);
 }
 atualizarFaixaDoDesafio(); // (ao abrir o app no meio de um desafio)
@@ -4240,7 +4245,8 @@ function iniciarDesafio({ codigo, semente, contra }) {
   mostrarTela("tela-jogo");
   ultimoAviso = Date.now();
   mostrarLegenda([`Desafio com ${juntarNomesDoDesafio(contra)}`,
-    "Os dados são os mesmos para vocês: segurando os mesmos, cai igual. Só pelos dados do app (o Desfazer vale antes de rolar de novo)."]);
+    "Os dados são os mesmos para vocês: segurando os mesmos, cai igual. Só pelos dados do app (o Desfazer vale antes de rolar de novo)."],
+    "", { texto: "Como funciona", fazer: () => abrirRegras("regras-desafio") });
 }
 
 // Largou o desafio pela metade (nova partida, sala…): conta como desistência.
@@ -5513,7 +5519,7 @@ const CHAVE_NOVIDADES = "yam-novidades";
 // As levas de novidades, da mais antiga para a mais nova: cada item da janela
 // diz a sua (data-desde), e quem já viu uma leva vê só os itens das seguintes.
 // Novidade nova: uma leva nova no fim e os itens com ela.
-const ORDEM_DAS_NOVIDADES = ["desafio-2026-12", "email-2026-12", "desafiar-2026-12"];
+const ORDEM_DAS_NOVIDADES = ["desafio-2026-12", "email-2026-12", "desafiar-2026-12", "como-desafio-2026-12"];
 const NOVIDADES = ORDEM_DAS_NOVIDADES[ORDEM_DAS_NOVIDADES.length - 1];
 
 function fecharNovidades() {
