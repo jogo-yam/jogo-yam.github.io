@@ -130,6 +130,13 @@
         "nome": { ".validate": "newData.isString() && newData.val() === root.child('identidades').child(newData.parent().child('de').val()).child('nome').val()" },
         "semente": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4294967295" },
         "em": { ".validate": "newData.val() === now" },
+        "dados": { ".validate": "newData.val() === 2" },
+        "comecou": {
+          "$id": {
+            ".write": "auth != null && !data.exists() && newData.exists() && (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)",
+            ".validate": "newData.val() === now && (newData.parent().parent().child('de').val() === $id || newData.parent().parent().child('para').child($id).val() === true)"
+          }
+        },
         "para": {
           "$id": { ".validate": "newData.val() === true && $id !== newData.parent().parent().child('de').val() && root.child('amigos').child(newData.parent().parent().child('de').val()).child($id).val() === true" }
         },

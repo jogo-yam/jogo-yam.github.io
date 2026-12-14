@@ -157,3 +157,40 @@ test("sozinho, a partida terminada ainda desfaz a última (não vale para o rank
   app.desfazer();
   assert.equal(app.state["15-3"], undefined);
 });
+
+test("sala em pausa (ou sem internet): fora dela, a tabela da sala continua com a regra da sala", () => {
+  const { app, rodar } = carregarApp();
+  // fora da sala: o familia.js diz que não está em nenhuma
+  rodar(`window.familia = { ativa: () => false, revelada: () => false, soDadosDoApp: () => false, podeDesfazer: () => false, podeJogar: () => true, sincronizar() {}, mesaMudou() {} }`);
+  rodar(`state = { "0-0": "3" }; limparJogadas(); dadosParaNovaVez = false`);
+  rodar(`marcarSalaDaTabela("12345", { modo: "vez", soDados: true })`);
+  assert.equal(rodar('podeDigitarNaCasa("")'), false, "sala só com os dados do app: não digita");
+  rodar(`marcarSalaDaTabela("12345", { modo: "vez", soDados: false })`);
+  assert.equal(rodar('podeDigitarNaCasa("")'), true, "sala com dados de verdade: digita na casa vazia");
+  assert.equal(rodar('podeDigitarNaCasa("3")'), false, "casa marcada não muda");
+  // Desfazer: só a última, antes de rolar de novo
+  rodar('registrarJogada("1-0", "", "6"); state["1-0"] = "6"');
+  rodar('registrarJogada("2-0", "", "9"); state["2-0"] = "9"');
+  app.desfazer();
+  app.desfazer();
+  assert.equal(app.state["2-0"], undefined, "a última desfaz");
+  assert.equal(app.state["1-0"], "6", "a de antes, não");
+  // sem sala (largou ou desistiu): a tabela é sua, como sozinho
+  rodar("marcarSalaDaTabela(null)");
+  assert.equal(rodar('podeDigitarNaCasa("3")'), true);
+});
+
+test("backup: partidas que vêm de arquivo ficam no histórico, mas não valem para o ranking", async () => {
+  const { rodar } = carregarApp();
+  // um arquivo editado: uma partida "de sala", com uma casa impossível (30 na linha do 1)
+  const forjada = { id: 1, data: "2026-12-01T10:00:00.000Z", total: 0, emSala: 3, valores: tabelaCompleta({ "0-0": "30" }) };
+  rodar(`historico = []; abrirHistorico = () => {}; globalThis.__perguntar = async () => true; perguntar = o => globalThis.__perguntar(o);
+    globalThis.__arquivo = { text: async () => ${JSON.stringify(JSON.stringify({ app: "yam", historico: [forjada] }))} }`);
+  await rodar(`importarHistorico({ files: [globalThis.__arquivo], value: "" })`);
+  assert.equal(rodar("historico.length"), 1, "entrou no histórico");
+  assert.equal(rodar("historico[0].importada"), true);
+  assert.equal(rodar("melhorPartida(historico)"), null, "não vale para o ranking");
+  // a mesma partida jogada aqui (não importada) valeria
+  rodar("delete historico[0].importada; historico[0].valores = " + JSON.stringify(tabelaCompleta()));
+  assert.ok(rodar("melhorPartida(historico)"), "jogada de verdade numa sala vale");
+});

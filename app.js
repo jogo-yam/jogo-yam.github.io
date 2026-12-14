@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 173;
+const VERSAO = 174;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -3096,7 +3096,7 @@ function desfazer() {
     ultimoAviso = Date.now();
     mostrarLegenda(["Não dá para desfazer", desafioDaTabela()
       ? "No desafio, só dá para desfazer a última jogada, antes de rolar os dados de novo."
-      : familia.podeDesfazer() && !dadosParaNovaVez
+      : tabelaDeSalaFora() || (familia.podeDesfazer() && !dadosParaNovaVez)
       ? "Na sala, só dá para desfazer a última jogada, antes de rolar os dados de novo."
       : "A vez já passou para o próximo jogador."]);
     return;
@@ -4146,7 +4146,10 @@ async function importarHistorico(campo) {
   }
 
   const ids = new Set(historico.map(p => p.id));
-  const novas = lista.filter(p => !ids.has(p.id));
+  // vindas de arquivo: ficam no histórico, mas não valem para o ranking (o
+  // arquivo é texto: daria para inventar ou trazer partidas de outra pessoa).
+  // As suas mesmo voltam pela nuvem, com o nome de usuário.
+  const novas = lista.filter(p => !ids.has(p.id)).map(p => ({ ...p, importada: true }));
   const quando = dados.exportadoEm ? ` de ${formatarData(dados.exportadoEm)}` : "";
 
   if (novas.length === 0) {
@@ -4154,7 +4157,7 @@ async function importarHistorico(campo) {
     return;
   }
   if (!await confirmar("Importar backup?",
-    `${novas.length} partida${novas.length === 1 ? "" : "s"} do backup${quando} entra${novas.length === 1 ? "" : "m"} no histórico. As que já estão aqui continuam.`,
+    `${novas.length} partida${novas.length === 1 ? "" : "s"} do backup${quando} entra${novas.length === 1 ? "" : "m"} no histórico (sem valer para o ranking). As que já estão aqui continuam.`,
     "Importar")) return;
 
   historico = [...historico, ...novas].sort((a, b) => b.data.localeCompare(a.data));
@@ -4245,9 +4248,22 @@ function faceDoDesafio(semente, vez, jogada, dado) {
   return 1 + ((h >>> 0) % 6);
 }
 
+// Desafios novos (dados: 2): o número também depende de como a pessoa está
+// (quais dados segurou, e com que números). Na mesma situação, cai igual para
+// todos, e a 1ª rolagem de cada vez é sempre a mesma; segurando outros, cai
+// outra coisa. Antes, o número de cada dado só dependia da vez e da jogada:
+// quem jogava primeiro rolando todos os dados via tudo o que ia cair, e uma
+// segunda conta (ou um amigo avisado) jogava sabendo o futuro.
+function faceDoDesafioSegurando(semente, vez, jogada, dado, valores, segurados) {
+  const situacao = segurados.reduce((s, seg, i) => s + (seg ? valores[i] : 0) * 7 ** i, 0);
+  return faceDoDesafio((semente ^ Math.imul(situacao + 1, 0x27D4EB2F)) >>> 0, vez, jogada, dado);
+}
+
 function faceNova(dado) {
   const d = desafioDaTabela();
-  return d ? faceDoDesafio(d.semente, casasMarcadas(), mesa.jogada, dado) : sortearFace();
+  if (!d) return sortearFace();
+  if (d.dados === 2) return faceDoDesafioSegurando(d.semente, casasMarcadas(), mesa.jogada, dado, mesa.valores, mesa.segurados);
+  return faceDoDesafio(d.semente, casasMarcadas(), mesa.jogada, dado);
 }
 
 // Antes de começar um desafio: não dá numa sala; a partida de agora vai para o
@@ -4265,8 +4281,8 @@ async function prepararParaDesafio() {
   return true;
 }
 
-function iniciarDesafio({ codigo, semente, contra }) {
-  marcarDesafioDaTabela({ codigo, semente, contra: (contra || []).filter(Boolean), em: Date.now() });
+function iniciarDesafio({ codigo, semente, contra, dados }) {
+  marcarDesafioDaTabela({ codigo, semente, contra: (contra || []).filter(Boolean), em: Date.now(), ...(dados === 2 ? { dados: 2 } : {}) });
   fecharFimDeJogo();
   mostrarTela("tela-jogo");
   ultimoAviso = Date.now();
@@ -5726,9 +5742,10 @@ function podeDigitarNaCasa(valorAtual) {
     mostrarLegenda(["No desafio, só pelos dados do app", "Toque no dado lá embaixo, role e use Marcar (ou Riscar)."]);
     return false;
   }
-  if (!window.familia || !familia.ativa() || familia.revelada()) return true;
+  const salaFora = tabelaDeSalaFora();
+  if (!salaFora && (!window.familia || !familia.ativa() || familia.revelada())) return true;
   ultimoAviso = Date.now();
-  if (familia.soDadosDoApp()) {
+  if (salaFora ? !!(salaFora.jeito && salaFora.jeito.soDados) : familia.soDadosDoApp()) {
     mostrarLegenda(["Nesta sala, só pelos dados do app",
       "Toque no dado lá embaixo, role e use Marcar (ou Riscar)."]);
     return false;
@@ -5738,6 +5755,16 @@ function podeDigitarNaCasa(valorAtual) {
     return false;
   }
   return true;
+}
+
+// A tabela é de uma sala, mas você está fora dela (pausou, ou ficou sem
+// internet ao voltar): continua valendo a regra da sala (só pelos dados do app,
+// se era assim; casa marcada não muda; Desfazer só a última). Senão, daria para
+// pausar, mexer à vontade na tabela, voltar e terminar valendo para o ranking.
+function tabelaDeSalaFora() {
+  if (window.familia && familia.ativa()) return null;
+  if (partidaCompleta()) return null;
+  return salaDaTabela();
 }
 
 // Terminou uma partida que vale para o ranking (um desafio, ou uma sala com
@@ -5758,6 +5785,7 @@ const AVISO_PARTIDA_FECHADA = ["Partida encerrada",
 function podeDesfazerNaSala() {
   if (partidaFechada()) return false;
   if (desafioDaTabela()) return dadosParaNovaVez;
+  if (tabelaDeSalaFora()) return dadosParaNovaVez; // fora da sala, a regra dela: só a última, antes de rolar de novo
   if (!window.familia || !familia.ativa() || familia.revelada()) return true;
   return dadosParaNovaVez && familia.podeDesfazer();
 }
@@ -6032,9 +6060,9 @@ function partidaTerminada(p) {
 
 // Vale para o ranking a partida jogada numa sala com mais alguém ou num desafio
 // (lá, só com os dados do app). Sozinho, dá para digitar qualquer ponto: fica
-// no histórico e no recorde pessoal.
+// no histórico e no recorde pessoal. Importada de um arquivo de backup, não vale.
 function valeParaRanking(p) {
-  return !!p && ((p.sala && p.sala.jogadores >= 2) || p.emSala >= 2 ||
+  return !!p && !p.importada && ((p.sala && p.sala.jogadores >= 2) || p.emSala >= 2 ||
     !!(p.desafio && Array.isArray(p.desafio.contra) && p.desafio.contra.length));
 }
 

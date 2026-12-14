@@ -2436,6 +2436,7 @@ async function sairPerguntando({ paraOutra = false } = {}) {
       ? "Você sai da sala e fica fora do resultado dela."
       : "Sua tabela fica aqui, mas você sai do resultado da sala.", "Sair")) return false;
     await sair();
+    marcarSalaDaTabela(null); // a tabela deixa de ser da sala (fica sua, como sozinho)
   }
   return true;
 }
@@ -3827,18 +3828,43 @@ async function criarDesafio(pessoas) {
   if (!await prepararParaDesafio()) return null; // (a partida de agora vai para o histórico)
   const semente = crypto.getRandomValues(new Uint32Array(1))[0];
   const codigo = novoCodigoDeDesafio();
-  const mudancas = {
-    [`desafios/${codigo}`]: { de: u.id, nome: u.nome, semente, em: serverTimestamp(),
-      para: Object.fromEntries(pessoas.map(p => [identidadeReal(p.id), true])) }
-  };
-  for (const p of pessoas) mudancas[`desafiosRecebidos/${identidadeReal(p.id)}/${codigo}`] = { deId: u.id, nome: u.nome, em: serverTimestamp() };
-  await comLimite(update(ref(db), mudancas));
+  const desafio = { de: u.id, nome: u.nome, semente, em: serverTimestamp(),
+    para: Object.fromEntries(pessoas.map(p => [identidadeReal(p.id), true])) };
+  const recebidos = {};
+  for (const p of pessoas) recebidos[`desafiosRecebidos/${identidadeReal(p.id)}/${codigo}`] = { deId: u.id, nome: u.nome, em: serverTimestamp() };
+  // dados: 2 = os números dependem do que cada um segura (ver faceDoDesafioSegurando);
+  // comecou: quem já começou (não dá para começar de novo em outro aparelho)
+  let dados = 2;
+  try {
+    await comLimite(update(ref(db), { [`desafios/${codigo}`]: { ...desafio, dados, comecou: { [u.id]: serverTimestamp() } }, ...recebidos }));
+  } catch (e) {
+    if (!ehRecusa(e)) throw e;
+    dados = undefined; // o banco ainda não aceita os campos novos: do jeito de antes
+    await comLimite(update(ref(db), { [`desafios/${codigo}`]: desafio, ...recebidos }));
+  }
   avisarDesafio(codigo);
   const contra = pessoas.map(p => ({ id: identidadeReal(p.id), nome: p.nome || "" }));
   guardarDesafio(codigo, { semente, deId: u.id, nomeDe: u.nome, contra, meu: true, em: Date.now() });
-  iniciarDesafio({ codigo, semente, contra: contra.map(p => p.nome) });
+  iniciarDesafio({ codigo, semente, contra: contra.map(p => p.nome), dados });
   return codigo;
 }
+
+const ehRecusa = e => !!(e && /permission/i.test(String(e.code || e.message)));
+
+// Marca no banco que esta pessoa começou o desafio. Se já tinha começado (em
+// outro aparelho), não deixa começar de novo: daria para ver os dados num e
+// jogar no outro sabendo o que vem.
+async function marcarQueComecou(codigo, id) {
+  const caminho = ref(db, `desafios/${codigo}/comecou/${id}`);
+  try {
+    await comLimite(set(caminho, serverTimestamp()));
+  } catch (e) {
+    if (!ehRecusa(e)) throw e;
+    // recusou: ou já começou, ou o banco ainda não conhece a marca (aí segue)
+    if ((await comLimite(lerDoBanco(`desafios/${codigo}/comecou/${id}`))).exists()) throw new Error(JA_COMECOU);
+  }
+}
+const JA_COMECOU = "Você já começou esse desafio em outro aparelho. Não dá para começar de novo.";
 
 // Pede ao servidor de avisos a notificação do desafio (ele confere no banco).
 async function avisarDesafio(codigo) {
@@ -3855,7 +3881,18 @@ async function avisarDesafio(codigo) {
 }
 
 // Aceita um desafio que chegou: confere que ainda não jogou e começa.
-async function jogarDesafio(codigo) {
+// Começando o mesmo desafio duas vezes neste aparelho ao mesmo tempo (dois
+// toques, ou a pergunta e a lista): a segunda espera a primeira, em vez de
+// achar que ele foi começado em outro aparelho.
+const desafiosComecando = new Map();
+function jogarDesafio(codigo) {
+  if (!desafiosComecando.has(codigo)) {
+    desafiosComecando.set(codigo, comecarDesafioRecebido(codigo).finally(() => desafiosComecando.delete(codigo)));
+  }
+  return desafiosComecando.get(codigo);
+}
+
+async function comecarDesafioRecebido(codigo) {
   const u = await prepararAmizade();
   const d = (await comLimite(lerDoBanco(`desafios/${codigo}`))).val();
   if (!d || typeof d.semente !== "number") {
@@ -3867,11 +3904,16 @@ async function jogarDesafio(codigo) {
     await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
     throw new Error("Você já jogou esse desafio.");
   }
+  if (d.comecou && d.comecou[u.id]) {
+    await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
+    throw new Error(JA_COMECOU);
+  }
   const nomeDe = nomesDosAmigos[d.de] || d.nome || "";
   if (!await prepararParaDesafio()) return false;
+  await marcarQueComecou(codigo, u.id);
   guardarDesafio(codigo, { semente: d.semente, deId: d.de, nomeDe, contra: [{ id: d.de, nome: nomeDe }], meu: false,
     em: typeof d.em === "number" ? d.em : Date.now() });
-  iniciarDesafio({ codigo, semente: d.semente, contra: [nomeDe] });
+  iniciarDesafio({ codigo, semente: d.semente, contra: [nomeDe], dados: d.dados === 2 ? 2 : undefined });
   guardarDesafio(codigo, { jogado: true });
   delete desafiosRecebidosAgora[codigo];
   await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});

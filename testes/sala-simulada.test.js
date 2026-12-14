@@ -772,6 +772,9 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   const d = banco.ler(`desafios/${codigo}`);
   assert.equal(d.de, "jana");
   assert.deepEqual(d.para, { jeva: true });
+  assert.equal(d.dados, 2, "desafio novo: os números dependem do que cada um segura");
+  assert.ok(d.comecou && d.comecou.jana, "quem criou já começou");
+  assert.equal(ana.rodar("desafioDaTabela().dados"), 2);
   assert.equal(banco.ler(`desafiosRecebidos/jeva/${codigo}/deId`), "jana");
   assert.equal(ana.rodar("desafioDaTabela().codigo"), codigo, "a tabela da Ana é do desafio");
   await assentar(300);
@@ -788,7 +791,13 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   assert.equal(banco.ler(`desafiosRecebidos/jeva/${codigo}`), null, "sai da lista de recebidos");
   eva.rodar("abrirDados(); rolarDados()");
   assert.equal(eva.rodar("JSON.stringify(mesa.valores)"), daAna, "as mesmas faces");
+  assert.equal(eva.rodar("desafioDaTabela().dados"), 2, "Eva joga do mesmo jeito");
+  assert.ok(banco.ler(`desafios/${codigo}/comecou/jeva`), "fica marcado que Eva começou");
   await assert.rejects(eva.familia(`jogarDesafio("${codigo}")`), /já jogou/);
+  // outro aparelho da Eva: não começa de novo (veria os dados num e jogaria no outro)
+  const eva2 = celular(banco, "uidEva", "Eva");
+  comId(banco, eva2, "jeva");
+  await assert.rejects(eva2.familia(`jogarDesafio("${codigo}")`), /já começou esse desafio em outro aparelho/);
 
   // os resultados e o placar
   await ana.familia(`resultadoDoDesafio("${codigo}", 812)`);
@@ -958,6 +967,30 @@ test("app: os dados do desafio só dependem da semente, da vez, da jogada e do d
   for (let i = 0; i < 6000; i++) conta[ana.rodar(`faceDoDesafio(${i * 7919}, ${i % 52}, 1, ${i % 5})`)]++;
   for (let f = 1; f <= 6; f++) assert.ok(conta[f] > 850 && conta[f] < 1150, `a face ${f} sai em 1/6 das vezes (${conta[f]})`);
   assert.notDeepEqual(ana.rodar("[0,1,2,3,4].map(i => faceDoDesafio(1, 0, 1, i))"), ana.rodar("[0,1,2,3,4].map(i => faceDoDesafio(2, 0, 1, i))"));
+});
+
+test("app: desafio novo (dados: 2) — na mesma situação, as mesmas faces; segurando outros, cai outra coisa", () => {
+  const ana = celular(new Banco(), "uidAna", "Ana");
+  const faces = (semente, valores, segurados, jogada = 2) => ana.rodar(
+    `JSON.stringify([0, 1, 2, 3, 4].map(d => faceDoDesafioSegurando(${semente}, 5, ${jogada}, d, ${JSON.stringify(valores)}, ${JSON.stringify(segurados)})))`);
+  const nada = [false, false, false, false, false];
+  const os3 = [true, true, false, false, false];
+  const o5 = [false, false, true, false, false];
+  assert.equal(faces(777, [3, 3, 5, 2, 6], nada, 1), faces(777, [1, 1, 1, 1, 1], nada, 1), "a 1ª rolagem é a mesma para todos");
+  assert.equal(faces(777, [3, 3, 5, 2, 6], os3), faces(777, [3, 3, 1, 4, 4], os3), "segurando os mesmos (os soltos não importam)");
+  // segurando outros, os dados soltos nos dois casos (o 4º e o 5º) quase nunca caem iguais
+  let iguais = 0;
+  for (let s = 1; s <= 300; s++) {
+    const a = JSON.parse(faces(s * 7919, [3, 3, 5, 2, 6], os3)), b = JSON.parse(faces(s * 7919, [3, 3, 5, 2, 6], o5));
+    if (a[3] === b[3] && a[4] === b[4]) iguais++;
+  }
+  assert.ok(iguais < 30, `segurando outros, cai outra coisa (${iguais} de 300 iguais)`);
+  // na mesa: o desafio novo usa o que está seguro; o de antes, não
+  ana.rodar(`state = {}; marcarDesafioDaTabela({ codigo: "abcdefgh", semente: 777, contra: ["Eva"], dados: 2 })`);
+  ana.rodar("mesa.valores = [3, 3, 5, 2, 6]; mesa.segurados = [true, true, false, false, false]; mesa.jogada = 2");
+  assert.equal(ana.rodar("faceNova(4)"), ana.rodar("faceDoDesafioSegurando(777, 0, 2, 4, mesa.valores, mesa.segurados)"));
+  ana.rodar(`marcarDesafioDaTabela({ codigo: "abcdefgh", semente: 777, contra: ["Eva"] })`);
+  assert.equal(ana.rodar("faceNova(4)"), ana.rodar("faceDoDesafio(777, 0, 2, 4)"), "desafio de antes: do jeito de antes");
 });
 
 test("app: a dica marca a quadra no Seco, segura a quadra para buscar o YAM e marca o YAM", () => {
