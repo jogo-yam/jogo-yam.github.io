@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 165;
+const VERSAO = 166;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2124,7 +2124,7 @@ function atualizarBotaoDados() {
   if (bloqueado && janela && !janela.hidden) janela.hidden = true;
 }
 
-// Fileira de baixo do jogo (Novo jogo, Desfazer, dados, Histórico): mede se o
+// Fileira de baixo do jogo (Novo jogo, Desfazer, Dados): mede se o
 // texto de algum botão vaza (letra maior em alguns Android, "Sair da sala").
 // Vazou: aperta a fileira; vazou de novo: o Desfazer fica só com o ícone.
 function ajustarBotoesDeBaixo() {
