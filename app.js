@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 171;
+const VERSAO = 172;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -3047,16 +3047,17 @@ function barras(rotulos, valores) {
 
 const CHAVE_JOGADAS = "yam-jogadas";
 const MAX_JOGADAS = 30;
-let jogadas = ler(CHAVE_JOGADAS, []);  // [{ key, antes }], a última no fim
+let jogadas = ler(CHAVE_JOGADAS, []);  // [{ key, antes, dados? }], a última no fim
 
 // Guarda o que a casa tinha antes da mudança. `depois` evita registrar
-// quando nada mudou (ex.: tocou e saiu sem alterar).
-function registrarJogada(key, antes, depois = "") {
+// quando nada mudou (ex.: tocou e saiu sem alterar). comDados: marcou com os
+// dados do app (aí o Desfazer só volta a jogada desta vez).
+function registrarJogada(key, antes, depois = "", comDados = false) {
   if ((antes ?? "") === (depois ?? "")) return;
   dadosParaNovaVez = true; // anotou na tabela: os dados começam uma vez nova
   guardarMesa();
   atualizarBotaoDesfazer();
-  jogadas.push({ key, antes: antes ?? "" });
+  jogadas.push(comDados ? { key, antes: antes ?? "", dados: true } : { key, antes: antes ?? "" });
   if (jogadas.length > MAX_JOGADAS) jogadas.shift();
   localStorage.setItem(CHAVE_JOGADAS, JSON.stringify(jogadas));
   atualizarBotaoDesfazer();
@@ -3070,8 +3071,16 @@ function limparJogadas() {
 
 function atualizarBotaoDesfazer() {
   let bloqueado = false;
-  try { bloqueado = !podeDesfazerNaSala(); } catch {} // no começo do app a sala ainda não carregou
+  try { bloqueado = !podeDesfazerNaSala() || desfazerVoltariaUmaVez(); } catch {} // no começo do app a sala ainda não carregou
   document.getElementById("botao-desfazer").disabled = jogadas.length === 0 || bloqueado;
+}
+
+// Com os dados do app (também jogando sozinho): só dá para desfazer a jogada
+// desta vez, antes de rolar de novo. Desfazendo mais, a casa de uma vez que já
+// passou ficaria vazia e daria para jogá-la de novo, com dados novos.
+function desfazerVoltariaUmaVez() {
+  const ultima = jogadas[jogadas.length - 1];
+  return !!ultima && ultima.dados === true && !dadosParaNovaVez;
 }
 
 const NOMES_COLUNAS = ["descida (↓)", "subida (↑)", "coluna D", "coluna S"];
@@ -3084,6 +3093,12 @@ function desfazer() {
       : familia.podeDesfazer() && !dadosParaNovaVez
       ? "Na sala, só dá para desfazer a última jogada, antes de rolar os dados de novo."
       : "A vez já passou para o próximo jogador."]);
+    return;
+  }
+  if (desfazerVoltariaUmaVez()) {
+    ultimoAviso = Date.now();
+    mostrarLegenda(["Não dá para desfazer",
+      "Com os dados do app, só dá para desfazer a jogada desta vez, antes de rolar os dados de novo."]);
     return;
   }
   const jogada = jogadas.pop();
@@ -4578,7 +4593,7 @@ function marcarCasa(key, valor) {
   const numero = String(valor);
   const antes = state[key] ?? "";
   sairDoModoMarcar();
-  registrarJogada(key, antes, numero);
+  registrarJogada(key, antes, numero, true);
   update(key, numero);
   const input = body.querySelector(`[data-key="${key}"] input`);
   if (input) input.value = exibir(numero);

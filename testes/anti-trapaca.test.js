@@ -83,3 +83,36 @@ test("na sala, desfazer só a última jogada e antes de rolar de novo", () => {
   app.desfazer();
   assert.equal(app.state["10-2"], "49", "continua marcada");
 });
+
+test("sozinho, com os dados do app: desfazer só a jogada desta vez, sem voltar para as vezes que já passaram", () => {
+  const { app, rodar } = carregarApp();
+  rodar("state = {}; limparJogadas(); dadosParaNovaVez = false");
+  // 1ª vez: full na D
+  rodar("mesa.valores = [3, 3, 3, 5, 5]; mesa.jogada = 3");
+  app.marcarCasa("10-2", 49);
+  // 2ª vez: quadra na D
+  app.novaVez();
+  rodar("mesa.valores = [2, 2, 2, 2, 6]; mesa.jogada = 3");
+  app.marcarCasa("9-2", 28);
+  app.desfazer();
+  assert.equal(app.state["9-2"], undefined, "a desta vez desfaz (errou a casa)");
+  assert.equal(rodar("dadosParaNovaVez"), false, "os dados dela voltam, sem rolar de novo");
+  app.desfazer();
+  assert.equal(app.state["10-2"], "49", "a da vez que já passou continua marcada (senão daria para jogá-la de novo)");
+  // marcou de novo e rolou a próxima vez: aí nem a última desfaz mais
+  app.marcarCasa("9-2", 28);
+  app.novaVez();
+  app.desfazer();
+  assert.equal(app.state["9-2"], "28", "depois de rolar de novo, não desfaz");
+});
+
+test("sozinho, com os dados de verdade (digitando): desfaz quantas quiser", () => {
+  const { app, rodar } = carregarApp();
+  rodar("state = {}; limparJogadas(); dadosParaNovaVez = false");
+  rodar('registrarJogada("0-0", "", "3"); state["0-0"] = "3"');
+  rodar('registrarJogada("1-0", "", "6"); state["1-0"] = "6"');
+  app.desfazer();
+  app.desfazer();
+  assert.equal(app.state["1-0"], undefined);
+  assert.equal(app.state["0-0"], undefined);
+});
