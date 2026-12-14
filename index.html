@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=168">
+  <link rel="manifest" href="manifest.json?v=169">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=168">
+  <link rel="stylesheet" href="style.css?v=169">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -103,6 +103,7 @@
   <symbol id="i-festa" viewBox="0 0 24 24"><path d="M11 3l1.8 4.7 4.7 1.8-4.7 1.8L11 16l-1.8-4.7L4.5 9.5l4.7-1.8z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
   <symbol id="i-som" viewBox="0 0 24 24"><path d="M3.5 9.5H7l4.5-4v13L7 14.5H3.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
   <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M3.5 9.5H7l4.5-4v13L7 14.5H3.5z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+  <symbol id="i-lampada" viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.1v.1h5v-.1c0-.8.4-1.6 1.1-2.1A6 6 0 0 0 12 3z"/></symbol>
   <symbol id="i-cadeado" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="11" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-sino" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2.5 7 2.5 7h-17S6 15 6 9.5z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></symbol>
   <symbol id="i-sino-off" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2.5 7 2.5 7h-17S6 15 6 9.5z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/><path d="M3.5 3.5l17 17"/></symbol>
@@ -216,6 +217,7 @@
   <!-- marcando pelos dados: escolha a casa -->
   <div id="barra-marcar" class="barra-marcar" hidden>
     <span class="marcar-info"><strong id="marcar-dados"></strong> <span id="marcar-texto">Onde marcar?</span></span>
+    <button id="marcar-dica" class="marcar-dica" onclick="verDicaAoMarcar()" aria-label="Ver dica" title="Ver dica"><svg class="icone" aria-hidden="true"><use href="#i-lampada"/></svg></button>
     <button id="marcar-trocar" onclick="trocarMarcarRiscar()"><svg class="icone" aria-hidden="true"><use href="#i-riscar"/></svg>Riscar</button>
     <button class="marcar-cancelar" onclick="sairDoModoMarcar()" aria-label="Cancelar" title="Cancelar"><svg class="icone" aria-hidden="true"><use href="#i-fechar"/></svg></button>
   </div>
@@ -541,11 +543,12 @@
       <h2><svg class="icone" aria-hidden="true"><use href="#i-cadeado"/></svg>Sobre e privacidade</h2>
       <ul class="privacidade">
         <li>Suas partidas, seu nome e o histórico ficam guardados neste aparelho. Com nome de usuário, o histórico
-          também fica na nuvem (Firebase), num lugar que só abre com o seu nome e o seu código.</li>
-        <li>Sem cadastro, sem e-mail, sem anúncios. O app não coleta dados de uso.</li>
+          também fica na nuvem (Firebase), num lugar que só abre com o seu código ou com o seu email e senha.</li>
+        <li>Nome de usuário e email são opcionais. O email só serve para você entrar de novo, em outro aparelho
+          ou se perder o código. Sem anúncios, e o app não coleta dados de uso.</li>
         <li>Se você colocar uma foto de perfil, ela vai pequena para a nuvem (com nome de usuário) e quem usa o
           YAM a vê no lugar da sua inicial. Para tirar, é só tocar em Tirar foto.</li>
-        <li>No ranking aparecem só você e os seus amigos, com o nome de usuário e a maior pontuação em sala. Só amigos
+        <li>No ranking aparecem só você e os seus amigos, com o nome de usuário e a maior pontuação em sala ou desafio. Só amigos
           podem te convidar para uma sala, e eles veem quando você está com o app aberto (online) ou quando foi
           visto pela última vez. Se você trocar de nome, quem jogou com você passa a ver o nome novo no
           histórico e nas estatísticas.</li>
@@ -812,18 +815,18 @@
 
 <!-- Dados virtuais -->
 <div id="janela-dados" class="janela janela-baixo" hidden onclick="if (event.target === this) fecharDados()">
+  <!-- baixa, para a tabela aparecer inteira por cima enquanto a pessoa decide o que segurar -->
   <div class="janela-caixa caixa-dados" role="dialog" aria-modal="true" aria-labelledby="dados-titulo">
-    <h2 id="dados-titulo">Dados</h2>
-    <p id="dados-status" class="dica"></p>
+    <h2 id="dados-titulo" class="so-leitor">Dados</h2>
+    <button class="dados-fechar" onclick="fecharDados()" aria-label="Fechar os dados" title="Fechar"><svg class="icone" aria-hidden="true"><use href="#i-fechar"/></svg></button>
+    <!-- a dica fica discreta, no canto: nem todo mundo usa -->
+    <button id="dados-ver-dica" class="dados-ver-dica" onclick="verDica()" aria-label="Ver dica" title="Ver dica" hidden><svg class="icone" aria-hidden="true"><use href="#i-lampada"/></svg></button>
+    <p id="dados-status" class="dica dados-status"></p>
     <div id="dados-mesa" class="dados-mesa"></div>
-    <p id="dados-valem" class="dados-valem"></p>
     <p id="dados-dica" class="dados-dica" role="status" hidden></p>
     <div class="fim-acoes">
       <button id="dados-rolar" class="principal" onclick="rolarDados()"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>Rolar</button>
       <button id="dados-marcar" onclick="marcarPelosDados()" hidden><svg class="icone" aria-hidden="true"><use href="#i-lapis"/></svg>Marcar</button>
-    </div>
-    <div class="links-dados">
-      <button class="link" onclick="fecharDados()">Fechar</button>
     </div>
   </div>
 </div>
@@ -1020,8 +1023,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=168"></script>
-<script src="app.js?v=168"></script>
+<script src="dica.js?v=169"></script>
+<script src="app.js?v=169"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -1035,7 +1038,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=168"></script>
+<script type="module" src="familia.js?v=169"></script>
 
 <!-- Service Worker -->
 <script>

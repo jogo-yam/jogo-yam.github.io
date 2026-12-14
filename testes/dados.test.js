@@ -189,3 +189,42 @@ test("sem rolar de novo antes de anotar: a mesa fica guardada", async () => {
   app.desfazer();
   assert.equal(rodar("dadosParaNovaVez"), false, "desfez: não dá para rolar de novo");
 });
+
+test("abrir os dados no começo da vez já rola; depois da 3ª jogada, vai sozinho para o Onde marcar", async () => {
+  const { app, rodar } = carregarApp();
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const mesa = () => JSON.parse(rodar("JSON.stringify(mesa)"));
+  // a janela dos dados de mentira (aberta ou fechada) e o Marcar só anotado
+  rodar(`(() => {
+    let aberta = false;
+    const abrir = abrirDados, fechar = fecharDados;
+    dadosAbertos = () => aberta;
+    abrirDados = () => { aberta = true; abrir(); };
+    fecharDados = () => { aberta = false; fechar(); };
+    globalThis.__marcou = 0;
+    marcarPelosDados = () => { globalThis.__marcou++; aberta = false; };
+  })()`);
+  rodar("state = {}");
+  app.novaVez();
+  app.abrirDados();
+  assert.equal(mesa().jogada, 1, "abriu no começo da vez: já rolou");
+  await esperar(900);
+  app.abrirDados();
+  assert.equal(mesa().jogada, 1, "no meio da vez, abrir só mostra os dados");
+  app.rolarDados();
+  await esperar(900 + 900);
+  assert.equal(rodar("__marcou"), 0, "na 2ª ainda dá para rolar: fica nos dados");
+  app.rolarDados();
+  await esperar(900 + 900);
+  assert.equal(rodar("__marcou"), 1, "3ª jogada: foi sozinho para o Onde marcar");
+
+  // fechou a janela antes de os dados pararem: não abre o Onde marcar
+  app.novaVez();
+  app.abrirDados();
+  await esperar(900);
+  app.rolarDados(); await esperar(900);
+  app.rolarDados();
+  app.fecharDados();
+  await esperar(900 + 900);
+  assert.equal(rodar("__marcou"), 1, "fechou: fica fechado");
+});

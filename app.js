@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 168;
+const VERSAO = 169;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -25,16 +25,21 @@ function icone(nome, classe = "") {
 const faceValida = f => (Number.isInteger(Number(f)) && Number(f) >= 1 && Number(f) <= 6 ? Number(f) : 1);
 
 // Dadinho desenhado com os pontos da face (barra de marcar).
+// Segurado (os dados de quem está jogando, na sala): como o dado grande, com o
+// tom dourado e o cadeadinho no canto.
 function dadoMini(face, segurado = false) {
   const pontos = PONTOS_DO_DADO[faceValida(face)].map(p =>
     `<circle cx="${5.5 + (p % 3) * 6.5}" cy="${5.5 + Math.floor(p / 3) * 6.5}" r="2"/>`).join("");
+  const trava = segurado
+    ? '<g class="mini-trava"><circle cx="21.5" cy="2.5" r="5.5"/><use href="#i-cadeado" x="17.75" y="-1.25" width="7.5" height="7.5"/></g>'
+    : "";
   return `<svg class="dado-mini${segurado ? " segurado" : ""}" viewBox="0 0 24 24" aria-hidden="true">` +
-    `<rect x="1" y="1" width="22" height="22" rx="5"/>${pontos}</svg>`;
+    `<rect x="1" y="1" width="22" height="22" rx="5"/>${pontos}${trava}</svg>`;
 }
 
 // Troca os pontos de um dadinho já desenhado (animação dos dados de quem está jogando).
 function trocarFaceMini(svg, face) {
-  svg.querySelectorAll("circle").forEach(c => c.remove());
+  svg.querySelectorAll(":scope > circle").forEach(c => c.remove()); // os pontos (o cadeado fica)
   svg.insertAdjacentHTML("beforeend", PONTOS_DO_DADO[faceValida(face)].map(p =>
     `<circle cx="${5.5 + (p % 3) * 6.5}" cy="${5.5 + Math.floor(p / 3) * 6.5}" r="2"/>`).join(""));
 }
@@ -4337,17 +4342,14 @@ function textoDaDica(d) {
 let dicaAgora = null;
 let dicaCalculadaPara = "";
 
-// A caixa da dica na janela dos dados: o botão "Ver dica" ou, depois de tocar
-// nele, a dica. Só refaz a conta quando os dados ou a tabela mudam.
+// A dica na janela dos dados: o botão da lâmpada (ao lado do Rolar) ou, depois
+// de tocar nele, a dica. Só refaz a conta quando os dados ou a tabela mudam.
 function desenharDica() {
   const caixa = document.getElementById("dados-dica");
-  caixa.classList.toggle("fechada", !dicaPedida());
+  const ver = document.getElementById("dados-ver-dica");
+  ver.hidden = dicaPedida();
   if (!dicaPedida()) {
-    const ver = elemento("button", "link", "");
-    ver.innerHTML = `${icone("ajuda")}Ver dica`;
-    ver.onclick = verDica;
-    caixa.replaceChildren(ver);
-    caixa.hidden = false;
+    caixa.hidden = true;
     return;
   }
   const para = chaveDaDica();
@@ -4357,7 +4359,7 @@ function desenharDica() {
   }
   caixa.hidden = !dicaAgora;
   if (!dicaAgora) return;
-  caixa.replaceChildren(icone_("ajuda"), elemento("span", "", textoDaDica(dicaAgora)));
+  caixa.replaceChildren(icone_("lampada"), elemento("span", "", textoDaDica(dicaAgora)));
   if (dicaAgora.tipo === "rolar" && !jaSeguraADica()) {
     const usar = elemento("button", "link", "Segurar assim");
     usar.onclick = aplicarDica;
@@ -4393,6 +4395,8 @@ function sortearFace() {
   return 1 + (n[0] % 6);
 }
 
+// No começo da vez, abrir os dados já rola (sem o passo "Toque em Rolar"); no
+// meio da vez, só mostra os dados como estão.
 function abrirDados() {
   if (dadosBloqueados()) return;
   if (!podeJogarAgora()) return;
@@ -4400,10 +4404,29 @@ function abrirDados() {
   if (dadosParaNovaVez) novaVez();
   desenharDados();
   document.getElementById("janela-dados").hidden = false;
+  ajustarBotoesDosDados();
+  if (mesa.jogada === 0) rolarDados();
 }
 
 function fecharDados() {
+  clearTimeout(timerParaMarcar);
   document.getElementById("janela-dados").hidden = true;
+}
+
+// 3ª jogada: não dá mais para rolar, então, depois de ver os dados parados, a
+// janela fecha sozinha e a tabela já mostra onde marcar (com a dica na barra).
+let timerParaMarcar = null;
+function irParaMarcarDepois() {
+  clearTimeout(timerParaMarcar);
+  timerParaMarcar = setTimeout(() => {
+    if (!dadosAbertos() || rolandoDados || mesa.jogada < 3 || dadosBloqueados()) return;
+    marcarPelosDados();
+  }, 700);
+}
+
+function dadosAbertos() {
+  const janela = document.getElementById("janela-dados");
+  return !!janela && janela.hidden === false;
 }
 
 function novaVez() {
@@ -4416,8 +4439,15 @@ function novaVez() {
   avisarMesa();
 }
 
+// Quem já segurou um dado alguma vez não precisa mais do "toque nos dados..."
+const CHAVE_JA_SEGUROU = "yam-ja-segurou";
+function jaSegurouUmDado() {
+  try { return localStorage.getItem(CHAVE_JA_SEGUROU) === "1"; } catch { return true; }
+}
+
 function segurarDado(i) {
   if (rolandoDados || mesa.jogada === 0) return; // depois da 3ª também (não muda nada, mas fica à vontade)
+  if (!mesa.segurados[i] && !jaSegurouUmDado()) try { localStorage.setItem(CHAVE_JA_SEGUROU, "1"); } catch {}
   mesa.segurados[i] = !mesa.segurados[i];
   guardarMesa();
   desenharDados();
@@ -4453,6 +4483,7 @@ function rolarDados() {
     desenharDados();
     vibrar(30);
     avisarMesa();
+    if (mesa.jogada >= 3) irParaMarcarDepois();
   }, 700); // 0,62 s da queda + até 40 ms de atraso de cada dado
 }
 
@@ -4529,11 +4560,27 @@ function marcarPelosDados(riscar = false) {
   const trocar = document.getElementById("marcar-trocar");
   rotular(trocar, riscar ? "lapis" : "riscar", riscar ? "Valores" : "Riscar");
   trocar.hidden = riscar && !temValores; // nada para marcar: só dá para riscar
+  document.getElementById("marcar-dica").hidden = !dicaDisponivel();
   const barra = document.getElementById("barra-marcar");
   barra.classList.toggle("riscando", riscar);
   barra.hidden = false;
   const alvo = body.querySelector(sugerida ? `[data-key="${sugerida}"]` : "td.pode-marcar");
   if (alvo) alvo.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+// A dica na barra do "Onde marcar?": destaca a casa da dica (trocando para
+// riscar, se for o caso) e diz o que fazer, como o Ver dica da janela dos dados.
+function verDicaAoMarcar() {
+  if (!casasMarcaveis || !dicaDisponivel()) return;
+  dicaPedidaPara = chaveDaDica();
+  if (dicaPedidaPara !== dicaCalculadaPara) {
+    dicaAgora = calcularDica();
+    dicaCalculadaPara = dicaPedidaPara;
+  }
+  if (!dicaAgora) return;
+  if (dicaAgora.tipo === "marcar") marcarPelosDados(dicaAgora.valor === 0);
+  ultimoAviso = Date.now();
+  mostrarLegenda(["Dica", textoDaDica(dicaAgora)]);
 }
 
 // Botão da barra: alterna entre marcar valores e riscar.
@@ -4799,7 +4846,10 @@ function desenharDados(rolando = []) {
   const novoDado = (valor, i) => {
     const dado = document.createElement("button");
     dado.className = "dado";
-    if (mesa.segurados[i]) dado.classList.add("segurado");
+    if (mesa.segurados[i]) {
+      dado.classList.add("segurado");
+      dado.insertAdjacentHTML("beforeend", `<span class="dado-trava" aria-hidden="true">${icone("cadeado")}</span>`);
+    }
     if (mesa.jogada === 0) dado.classList.add("parado");
     dado.setAttribute("aria-label", `Dado ${valor}${mesa.segurados[i] ? ", segurado" : ""}`);
     dado.onclick = () => segurarDado(i);
@@ -4849,22 +4899,22 @@ function desenharDados(rolando = []) {
     }, atraso + GIRO_ATE_TROCAR);
   });
 
+  // uma linha só (a janela é baixa, para a tabela aparecer): a jogada e a soma;
+  // "toque nos dados..." só até a pessoa segurar um dado pela primeira vez
   const status = document.getElementById("dados-status");
   const botao = document.getElementById("dados-rolar");
-  const valem = document.getElementById("dados-valem");
   if (mesa.jogada === 0) {
     status.textContent = "Toque em Rolar para começar a sua vez.";
     rotular(botao, "dado", "Rolar");
-    valem.textContent = "";
   } else {
-    status.textContent = mesa.jogada === 1
-      ? "1ª jogada (vale para a coluna S – Seco). Toque nos dados que quer segurar."
-      : mesa.jogada < 3
-        ? `${mesa.jogada}ª jogada de 3. Toque nos dados que quer segurar.`
-        : "3ª jogada: agora é anotar na tabela.";
-    if (mesa.jogada < 3) rotular(botao, "dado", `Rolar (${mesa.jogada + 1}ª)`);
-    else botao.textContent = "Fim da vez";
-    valem.textContent = rolando.length ? "" : `Soma dos dados: ${mesa.valores.reduce((a, b) => a + b, 0)}`;
+    const soma = rolando.length ? "" : ` · soma ${mesa.valores.reduce((a, b) => a + b, 0)}`;
+    const jogada = mesa.jogada === 1 ? "1ª jogada · vale no Seco" : `${mesa.jogada}ª jogada de 3`;
+    const ensinar = mesa.jogada < 3 && !jaSegurouUmDado() ? "\nToque nos dados que quer segurar." : "";
+    status.textContent = jogada + soma + ensinar;
+    if (mesa.jogada < 3) {
+      rotular(botao, "dado", "Rolar");
+      botao.appendChild(elemento("span", "rolar-qual", ` (${mesa.jogada + 1}ª)`));
+    } else botao.textContent = "Fim da vez";
   }
   botao.disabled = mesa.jogada >= 3 || rolandoDados || mesa.segurados.every(Boolean);
 
@@ -4881,9 +4931,24 @@ function desenharDados(rolando = []) {
   botao.className = fim ? "" : "principal";
   botao.hidden = fim && !marcar.hidden;
 
-  // a dica (ou o botão "Ver dica"), embaixo da soma dos dados
+  // a dica (ou o botão da lâmpada, ao lado do Rolar)
   if (dicaDisponivel() && !rolando.length) desenharDica();
-  else document.getElementById("dados-dica").hidden = true;
+  else {
+    document.getElementById("dados-dica").hidden = true;
+    document.getElementById("dados-ver-dica").hidden = true;
+  }
+  ajustarBotoesDosDados();
+}
+
+// Rolar, Marcar e a lâmpada numa fileira: se o texto não cabe (celular estreito,
+// letra maior), tira os ícones; se nem assim, o "(2ª)" do Rolar.
+function ajustarBotoesDosDados() {
+  const fileira = document.querySelector("#janela-dados .fim-acoes");
+  if (!fileira || !fileira.offsetWidth) return;
+  fileira.classList.remove("apertada", "mais-apertada");
+  const vaza = () => [...fileira.children].some(b => !b.hidden && b.scrollWidth > b.clientWidth + 1);
+  if (vaza()) fileira.classList.add("apertada");
+  if (vaza()) fileira.classList.add("mais-apertada");
 }
 
 // ---------- sem zoom no toque duplo ----------

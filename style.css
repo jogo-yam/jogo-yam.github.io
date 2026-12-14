@@ -724,7 +724,6 @@ body {
 :root[data-letra="grande"] .total-geral td.mpb { font-size: 17px; white-space: nowrap; }
 :root[data-letra="grande"] button { font-size: 18px; }
 :root[data-letra="grande"] .dica { font-size: 15px; }
-:root[data-letra="grande"] .dados-valem { font-size: 16px; }
 :root[data-letra="grande"] .legenda { font-size: 17px; }
 :root[data-letra="grande"] .legenda strong { font-size: 18px; }
 :root[data-letra="grande"] .vez-info strong { font-size: 17px; }
@@ -1564,8 +1563,45 @@ button:disabled {
   display: flex;
   justify-content: center;
   gap: 8px;
-  margin: 22px 0 10px; /* espaço para os dados pularem sem cobrir o texto */
+  margin: 16px 0 12px; /* espaço para os dados pularem sem cobrir o texto */
 }
+
+/* a janela dos dados, baixa: sem título à vista, o × no canto, a soma e o
+   "Ver dica" numa linha só */
+.janela-caixa.caixa-dados { position: relative; padding: 10px 14px 12px; }
+.janela.janela-baixo:has(.caixa-dados) { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+.so-leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.dados-fechar,
+.dados-ver-dica {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 8px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  line-height: 0;
+}
+.dados-fechar .icone { width: 22px; height: 22px; margin: 0; }
+.dados-fechar:active,
+.dados-ver-dica:active { transform: scale(0.92); box-shadow: none; }
+.dados-ver-dica { left: 2px; right: auto; opacity: 0.6; }
+.dados-ver-dica .icone { width: 20px; height: 20px; margin: 0; }
+.caixa-dados .dados-status { margin: 2px 34px 0; min-height: 1.4em; font-weight: 600; white-space: pre-line; }
+.caixa-dados .fim-acoes button { flex: 1 1 auto; min-width: 0; }
+/* não cabe (celular estreito, letra maior): sem os ícones; depois, sem o "(2ª)" */
+.caixa-dados .fim-acoes { gap: 8px; }
+.caixa-dados .fim-acoes.apertada button { padding-inline: 8px; }
+.caixa-dados .fim-acoes.apertada button .icone { display: none; }
+.caixa-dados .fim-acoes.mais-apertada .rolar-qual { display: none; }
 
 /* os dadinhos de quem está jogando (na barra da vez): pulo simples, sem sombra */
 @keyframes rolar-mini {
@@ -1584,11 +1620,6 @@ button:disabled {
 
 .caixa-dados .fim-acoes button { white-space: nowrap; }
 
-.links-dados {
-  display: flex;
-  justify-content: center;
-  gap: 24px;
-}
 
 /* marcando pelos dados: casas onde a jogada pode ir, com o valor em cinza */
 #tableBody td.pode-marcar {
@@ -1658,9 +1689,9 @@ button:disabled {
   margin-right: 1px;
   vertical-align: -3px;
 }
-.dado-mini rect { fill: #ffffff; stroke: #9a9a96; stroke-width: 1.5; }
-.dado-mini.segurado rect { stroke: var(--foco); stroke-width: 3; }
-.dado-mini circle { fill: #1d1d1f; }
+.dado-mini > rect { fill: #ffffff; stroke: #9a9a96; stroke-width: 1.5; }
+.dado-mini.segurado > rect { stroke: var(--foco); stroke-width: 3; }
+.dado-mini > circle { fill: #1d1d1f; }
 
 .barra-marcar button {
   flex-shrink: 0;
@@ -1672,6 +1703,17 @@ button:disabled {
 .barra-marcar .marcar-cancelar {
   padding: 6px 11px;
 }
+/* a dica: só o ícone, apagadinho (nem todo mundo usa) */
+.barra-marcar .marcar-dica {
+  padding: 6px 4px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--texto-suave);
+  opacity: 0.7;
+}
+.barra-marcar .marcar-dica:active { transform: scale(0.92); box-shadow: none; }
+.barra-marcar .marcar-dica .icone { margin: 0; }
 
 /* riscando: casas vazias em vermelho, com o — em cinza */
 .barra-marcar.riscando { border-color: var(--perigo); }
@@ -1681,14 +1723,12 @@ button:disabled {
   box-shadow: inset 0 0 0 2px var(--perigo);
 }
 
-.dados-valem {
-  min-height: 1.4em;
-  margin: 4px 0 6px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: pre-line;
+/* a casa que a dica manda riscar: mais forte que as outras */
+#tableBody td.pode-marcar.riscar.sugerida {
+  background: rgba(255, 107, 107, 0.38);
+  box-shadow: inset 0 0 0 3px var(--perigo);
 }
+
 
 /* como jogar */
 .regras {
@@ -2139,7 +2179,7 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
   flex: 1 0 100%;
   justify-content: center;
   gap: 8px;
-  padding: 2px 0 4px;
+  padding: 10px 0 4px; /* espaço para o segurado subir com o cadeadinho */
 }
 
 .vez-dados:empty { display: none; }
@@ -2150,7 +2190,7 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
   margin: 0;
 }
 
-.vez-dados .dado-mini.segurado { transform: translateY(-3px); }
+.vez-dados .dado-mini.segurado { transform: translateY(-5px); }
 /* quem está jogando rolou: os dadinhos pulam e giram como os seus */
 .vez-dados .dado-mini.rolando { animation: rolar-mini 0.44s ease-out both; }
 /* parou: o número que saiu dá um "pop" com um brilho branco suave (como ao marcar
@@ -3142,9 +3182,13 @@ thead th { border-right-color: rgba(255, 255, 255, 0.18); font-size: 19px; }
 .barra-vez .vez-reacoes button { border-color: var(--destaque-borda); }
 
 /* dadinhos de quem está jogando: marfim, com sombra de dado de verdade */
-.dado-mini rect { fill: var(--dado); stroke: var(--dado-sombra); stroke-width: 1; }
-.dado-mini circle { fill: var(--dado-pinta); }
-.dado-mini.segurado rect { stroke: var(--foco); stroke-width: 3; }
+.dado-mini > rect { fill: var(--dado); stroke: var(--dado-sombra); stroke-width: 1; }
+.dado-mini > circle { fill: var(--dado-pinta); }
+/* segurado: como o dado grande, dourado em volta, com um tom dourado e o cadeadinho */
+.dado-mini.segurado > rect { stroke: var(--foco); stroke-width: 3; fill: color-mix(in srgb, var(--dado) 78%, var(--foco)); }
+.dado-mini { overflow: visible; }
+.mini-trava circle { fill: var(--foco); stroke: var(--foco-sombra); stroke-width: 0.8; }
+.mini-trava use { fill: none; stroke: var(--foco-texto); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 .vez-dados .dado-mini { filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.28)); }
 
 /* dados virtuais: na mesa de feltro, de marfim e com relevo */
@@ -3154,8 +3198,7 @@ thead th { border-right-color: rgba(255, 255, 255, 0.18); font-size: 19px; }
   box-shadow: inset 0 0 0 4px var(--destaque-borda), 0 10px 40px rgba(0, 0, 0, 0.4);
 }
 
-.caixa-dados .dica,
-.caixa-dados .dados-valem { color: var(--destaque-suave); }
+.caixa-dados .dica { color: var(--destaque-suave); }
 .caixa-dados button.link { color: var(--destaque-texto); }
 
 .caixa-dados #dados-marcar {
@@ -3918,10 +3961,26 @@ button.botao-dados.sua-vez { animation: dados-chamando 1.1s ease-in-out infinite
 }
 .dado:active { box-shadow: 0 2px 0 var(--dado-sombra), 0 4px 6px rgba(0, 0, 0, 0.3); }
 .dado.parado { opacity: 0.55; }
+/* segurado: sobe, fica dourado em volta e com um tom dourado, e ganha um cadeado */
 .dado.segurado {
-  transform: translateY(-6px);
+  transform: translateY(-8px);
+  background: color-mix(in srgb, var(--dado-fundo) 80%, var(--foco));
   box-shadow: 0 0 0 3px var(--foco), 0 6px 0 var(--foco-sombra), 0 12px 16px rgba(0, 0, 0, 0.35);
 }
+.dado-trava {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--foco);
+  color: var(--foco-texto);
+  box-shadow: 0 1px 0 var(--foco-sombra), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+.dado-trava .icone { width: 13px; height: 13px; margin: 0; stroke-width: 2.6; }
 
 .dado i {
   width: 9px;
@@ -4313,11 +4372,6 @@ button.faixa-desafio:active { transform: scale(0.98); box-shadow: none; }
 }
 .dados-dica button.link { display: block; margin: 6px auto 0; padding: 4px 8px; font-weight: 700; }
 .dados-dica .dica-icone .icone { margin-right: 4px; vertical-align: -3px; color: var(--acento); }
-.dados-dica.fechada { padding: 0; background: none; text-align: center; }
-/* sem a caixa da dica (rolando): o espaço antes dos botões fica na soma */
-.dados-valem:has(+ .dados-dica[hidden]) { margin-bottom: 12px; }
-.dados-dica.fechada button.link { margin: 0 auto; }
-.dados-dica.fechada button.link .icone { margin-right: 4px; vertical-align: -3px; }
 
 /* perfil do amigo */
 .nome-amigo, .lista-amigos li > span.tocavel { min-width: 0; }
