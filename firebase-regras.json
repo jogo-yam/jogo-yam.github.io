@@ -134,7 +134,7 @@
         "comecou": {
           "$id": {
             ".write": "auth != null && !data.exists() && newData.exists() && (root.child('identidades').child($id).child('chave').isString() && root.child('usuarios').child(root.child('identidades').child($id).child('chave').val()).child('dono').val() === auth.uid)",
-            ".validate": "newData.val() === now && (newData.parent().parent().child('de').val() === $id || newData.parent().parent().child('para').child($id).val() === true)"
+            ".validate": "newData.val() === now && (newData.parent().parent().child('de').val() === $id || (data.parent().parent().exists() && newData.parent().parent().child('para').child($id).val() === true))"
           }
         },
         "para": {
