@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 172;
+const VERSAO = 173;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -921,6 +921,7 @@ function verificarFimDeJogo() {
     marcarDesafioDaTabela(null);
     if (window.familia) familia.resultadoDoDesafio(desafio.codigo, calcularTotais(state).geral, false, { ...state });
   }
+  atualizarBotaoDesfazer(); // desafio terminado: a tabela fechou
   mostrarFimDeJogo(recordeAnterior, desafio);
 }
 
@@ -3086,6 +3087,11 @@ function desfazerVoltariaUmaVez() {
 const NOMES_COLUNAS = ["descida (↓)", "subida (↑)", "coluna D", "coluna S"];
 
 function desfazer() {
+  if (partidaFechada()) {
+    ultimoAviso = Date.now();
+    mostrarLegenda(AVISO_PARTIDA_FECHADA);
+    return;
+  }
   if (!podeDesfazerNaSala()) {
     ultimoAviso = Date.now();
     mostrarLegenda(["Não dá para desfazer", desafioDaTabela()
@@ -5710,6 +5716,11 @@ function ultimaJogadaFeita() {
 // Anti-trapaça na sala: com "só os dados do app" ninguém digita pontos; e uma
 // casa já marcada não muda (errou agora? Desfazer, só a última jogada).
 function podeDigitarNaCasa(valorAtual) {
+  if (partidaFechada()) {
+    ultimoAviso = Date.now();
+    mostrarLegenda(AVISO_PARTIDA_FECHADA);
+    return false;
+  }
   if (desafioDaTabela() && !partidaCompleta()) {
     ultimoAviso = Date.now();
     mostrarLegenda(["No desafio, só pelos dados do app", "Toque no dado lá embaixo, role e use Marcar (ou Riscar)."]);
@@ -5729,8 +5740,23 @@ function podeDigitarNaCasa(valorAtual) {
   return true;
 }
 
+// Terminou uma partida que vale para o ranking (um desafio, ou uma sala com
+// mais gente depois do pódio): o resultado já foi para os amigos e para o
+// ranking, então a tabela não muda mais. Senão, desfazendo (ou digitando por
+// cima), daria para jogar de novo e subir no ranking com outro total.
+// (O desafio deixa de ser "o desafio da tabela" assim que acaba: quem diz que
+// era um é a partida no histórico.)
+function partidaFechada() {
+  if (!partidaCompleta()) return false;
+  if (window.familia && familia.ativa() && !familia.revelada()) return false; // os outros ainda jogam: regras da sala
+  return valeParaRanking(entradaDaPartidaAtual());
+}
+const AVISO_PARTIDA_FECHADA = ["Partida encerrada",
+  "Ela já valeu para o ranking (e para quem jogou com você): a tabela não muda mais."];
+
 // Desfazer na sala: só a última jogada e antes de rolar os dados de novo.
 function podeDesfazerNaSala() {
+  if (partidaFechada()) return false;
   if (desafioDaTabela()) return dadosParaNovaVez;
   if (!window.familia || !familia.ativa() || familia.revelada()) return true;
   return dadosParaNovaVez && familia.podeDesfazer();

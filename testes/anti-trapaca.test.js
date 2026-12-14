@@ -116,3 +116,44 @@ test("sozinho, com os dados de verdade (digitando): desfaz quantas quiser", () =
   assert.equal(app.state["1-0"], undefined);
   assert.equal(app.state["0-0"], undefined);
 });
+
+// Terminou um desafio (ou uma sala com mais gente, depois do pódio): o
+// resultado já foi para os amigos e para o ranking. A tabela fica fechada:
+// nem Desfazer, nem digitar por cima (senão daria para jogar de novo e subir
+// no ranking com outro total).
+const quaseCheia = () => { const t = tabelaCompleta(); delete t["15-3"]; return t; };
+
+test("desafio terminado: a tabela fecha (nem Desfazer, nem digitar)", () => {
+  const { app, rodar } = carregarApp({ extras: { scrollTo() {}, performance, requestAnimationFrame: f => setTimeout(f, 16) } });
+  rodar(`state = ${JSON.stringify(quaseCheia())}; limparJogadas(); dadosParaNovaVez = false`);
+  rodar(`marcarDesafioDaTabela({ codigo: "ABC123", semente: 7, contra: ["Bia"] })`);
+  rodar("mesa.valores = [6, 6, 6, 6, 6]; mesa.jogada = 1");
+  app.marcarCasa("15-3", 80); // a última casa: o desafio acaba aqui
+  assert.equal(rodar("desafioDaTabela()"), null, "o desafio acabou");
+  app.desfazer();
+  assert.equal(app.state["15-3"], "80", "não desfaz: o resultado já foi");
+  assert.equal(rodar('podeDigitarNaCasa("80")'), false, "nem digita por cima");
+});
+
+test("sala com mais gente: depois do pódio a tabela fecha; antes, vale a regra da sala", () => {
+  const { app, rodar } = carregarApp({ extras: { scrollTo() {}, performance, requestAnimationFrame: f => setTimeout(f, 16) } });
+  naSala(rodar);
+  rodar("familia.aoTerminar = () => {}; familia.registrarResultado = () => {}");
+  rodar(`state = ${JSON.stringify(quaseCheia())}; limparJogadas(); dadosParaNovaVez = false`);
+  rodar("mesa.valores = [6, 6, 6, 6, 6]; mesa.jogada = 1");
+  app.marcarCasa("15-3", 80);
+  rodar("entradaDaPartidaAtual().emSala = 3");
+  assert.equal(app.podeDesfazerNaSala(), true, "os outros ainda jogam: a última ainda desfaz (regra da sala)");
+  rodar("familia.revelada = () => true");
+  assert.equal(app.podeDesfazerNaSala(), false, "depois do pódio, não");
+  assert.equal(rodar('podeDigitarNaCasa("80")'), false);
+});
+
+test("sozinho, a partida terminada ainda desfaz a última (não vale para o ranking)", () => {
+  const { app, rodar } = carregarApp({ extras: { scrollTo() {}, performance, requestAnimationFrame: f => setTimeout(f, 16) } });
+  rodar(`state = ${JSON.stringify(quaseCheia())}; limparJogadas(); dadosParaNovaVez = false`);
+  rodar("mesa.valores = [6, 6, 6, 6, 6]; mesa.jogada = 1");
+  app.marcarCasa("15-3", 80);
+  app.desfazer();
+  assert.equal(app.state["15-3"], undefined);
+});
