@@ -1703,17 +1703,6 @@ button:disabled {
 .barra-marcar .marcar-cancelar {
   padding: 6px 11px;
 }
-/* a dica: só o ícone, apagadinho (nem todo mundo usa) */
-.barra-marcar .marcar-dica {
-  padding: 6px 4px;
-  border: none;
-  background: none;
-  box-shadow: none;
-  color: var(--texto-suave);
-  opacity: 0.7;
-}
-.barra-marcar .marcar-dica:active { transform: scale(0.92); box-shadow: none; }
-.barra-marcar .marcar-dica .icone { margin: 0; }
 
 /* riscando: casas vazias em vermelho, com o — em cinza */
 .barra-marcar.riscando { border-color: var(--perigo); }

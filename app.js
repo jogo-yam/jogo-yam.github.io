@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 170;
+const VERSAO = 171;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4542,27 +4542,11 @@ function marcarPelosDados(riscar = false) {
   const trocar = document.getElementById("marcar-trocar");
   rotular(trocar, riscar ? "lapis" : "riscar", riscar ? "Valores" : "Riscar");
   trocar.hidden = riscar && !temValores; // nada para marcar: só dá para riscar
-  document.getElementById("marcar-dica").hidden = !dicaDisponivel();
   const barra = document.getElementById("barra-marcar");
   barra.classList.toggle("riscando", riscar);
   barra.hidden = false;
   const alvo = body.querySelector(sugerida ? `[data-key="${sugerida}"]` : "td.pode-marcar");
   if (alvo) alvo.scrollIntoView({ block: "nearest", behavior: "smooth" });
-}
-
-// A dica na barra do "Onde marcar?": destaca a casa da dica (trocando para
-// riscar, se for o caso) e diz o que fazer, como o Ver dica da janela dos dados.
-function verDicaAoMarcar() {
-  if (!casasMarcaveis || !dicaDisponivel()) return;
-  dicaPedidaPara = chaveDaDica();
-  if (dicaPedidaPara !== dicaCalculadaPara) {
-    dicaAgora = calcularDica();
-    dicaCalculadaPara = dicaPedidaPara;
-  }
-  if (!dicaAgora) return;
-  if (dicaAgora.tipo === "marcar") marcarPelosDados(dicaAgora.valor === 0);
-  ultimoAviso = Date.now();
-  mostrarLegenda(["Dica", textoDaDica(dicaAgora)]);
 }
 
 // Botão da barra: alterna entre marcar valores e riscar.

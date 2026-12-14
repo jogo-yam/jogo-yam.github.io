@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=170">
+  <link rel="manifest" href="manifest.json?v=171">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=170">
+  <link rel="stylesheet" href="style.css?v=171">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -217,7 +217,6 @@
   <!-- marcando pelos dados: escolha a casa -->
   <div id="barra-marcar" class="barra-marcar" hidden>
     <span class="marcar-info"><strong id="marcar-dados"></strong> <span id="marcar-texto">Onde marcar?</span></span>
-    <button id="marcar-dica" class="marcar-dica" onclick="verDicaAoMarcar()" aria-label="Ver dica" title="Ver dica"><svg class="icone" aria-hidden="true"><use href="#i-lampada"/></svg></button>
     <button id="marcar-trocar" onclick="trocarMarcarRiscar()"><svg class="icone" aria-hidden="true"><use href="#i-riscar"/></svg>Riscar</button>
     <button class="marcar-cancelar" onclick="sairDoModoMarcar()" aria-label="Cancelar" title="Cancelar"><svg class="icone" aria-hidden="true"><use href="#i-fechar"/></svg></button>
   </div>
@@ -1023,8 +1022,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=170"></script>
-<script src="app.js?v=170"></script>
+<script src="dica.js?v=171"></script>
+<script src="app.js?v=171"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -1038,7 +1037,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=170"></script>
+<script type="module" src="familia.js?v=171"></script>
 
 <!-- Service Worker -->
 <script>
