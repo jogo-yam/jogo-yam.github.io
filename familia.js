@@ -1141,7 +1141,7 @@ function atualizarBarra(erro) {
   // fora de sala: só o botão "Jogar em sala" no topo, ao lado do YAM
   $("botao-sala").hidden = !!sessao;
   barra.hidden = !sessao;
-  atualizarBotaoNovoJogo();
+  atualizarBotoesDoJogo();
   atualizarBotaoDesfazer();
   atualizarEsperaDaSala(); // também ao sair: a sala de espera tem que sumir
   if (!sessao) return;

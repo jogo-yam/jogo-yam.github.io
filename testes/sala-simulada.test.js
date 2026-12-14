@@ -60,7 +60,7 @@ for (const regras of [true, false]) {
   });
 }
 
-test("sala simulada: pausar pelo botão de baixo, voltar e chamar quem ainda está fora", async () => {
+test("sala simulada: pausar zerando a tabela (novoJogo), voltar e chamar quem ainda está fora", async () => {
   const banco = new Banco();
   const { codigo, ana, bia, caio } = await salaComTres(banco);
   ana.marcar("0-0", 3);
@@ -68,7 +68,7 @@ test("sala simulada: pausar pelo botão de baixo, voltar e chamar quem ainda est
   bia.marcar("0-0", 2);
   await assentar();
 
-  // Bia toca em "Sair da sala" (o botão de baixo) e escolhe Pausar
+  // Bia sai pelo novoJogo (pausa, e a tabela vai para o histórico e zera)
   bia.responder(true);
   await bia.rodar("novoJogo()");
   await assentar();

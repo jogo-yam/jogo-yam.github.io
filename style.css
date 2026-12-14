@@ -1527,13 +1527,13 @@ button:disabled {
   color: var(--texto-suave);
 }
 
-/* fileira de baixo do jogo: Novo jogo, Desfazer e o dos dados, o maior (o
-   Histórico ficava colado nele e levava toques sem querer; agora fica só na
-   tela inicial). Cabe num celular estreito (360px). */
+/* fileira de baixo do jogo: Desfazer e o dos dados, o maior. O Histórico
+   (colado nos dados, levava toques sem querer) e o Novo jogo ficam na tela
+   inicial; para sair da sala, o Sair da faixa de cima. */
 #tela-jogo .acoes-jogo {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.5fr;
-  gap: 6px;
+  grid-template-columns: 1fr 2fr;
+  gap: 10px;
   max-width: 480px;
 }
 #tela-jogo .acoes-jogo button {
@@ -1544,7 +1544,7 @@ button:disabled {
 }
 #tela-jogo .acoes-jogo .botao-dados { padding: 10px 8px; font-size: 17px; font-weight: 800; }
 #tela-jogo .acoes-jogo .botao-dados .icone { width: 22px; height: 22px; margin-right: 0.35em; vertical-align: -6px; }
-/* se um botão não cabe (letra maior do celular, "Sair da sala"), o app aperta
+/* se um botão não cabe (letra maior do celular), o app aperta
    a fileira; se nem assim, o Desfazer fica só com o ícone (ajustarBotoesDeBaixo) */
 #tela-jogo .acoes-jogo button { overflow: hidden; }
 #tela-jogo .acoes-jogo.apertada { gap: 5px; }
@@ -2994,6 +2994,8 @@ button.podio-nome {
 .inicio-grande > .icone { width: 34px; height: 34px; margin: 0; flex-shrink: 0; }
 .inicio-grande span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .inicio-grande strong { font-size: 19px; }
+/* "Começar outra partida", embaixo do Continuar partida */
+.inicio-outra { align-self: flex-end; margin: -4px 2px 0; padding: 4px 6px; font-size: 14px; }
 .inicio-grande small { font-size: 13.5px; font-weight: 400; opacity: 0.85; }
 
 .inicio-grade {

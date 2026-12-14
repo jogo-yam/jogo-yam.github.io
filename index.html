@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=166">
+  <link rel="manifest" href="manifest.json?v=167">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=166">
+  <link rel="stylesheet" href="style.css?v=167">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -118,10 +118,12 @@
     </div>
     <p id="inicio-ola" class="inicio-ola">Bora jogar?</p>
 
-    <button id="inicio-jogar" class="principal inicio-grande" onclick="mostrarTela('tela-jogo')">
+    <button id="inicio-jogar" class="principal inicio-grande" onclick="jogarDoInicio()">
       <svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>
       <span><strong id="inicio-jogar-titulo">Nova partida</strong><small id="inicio-jogar-sub">Marque os pontos com os seus dados ou os do app</small></span>
     </button>
+    <!-- com uma partida sozinho pela metade: largar esta (fica em pausa) e começar outra -->
+    <button id="inicio-outra" class="link inicio-outra" onclick="comecarOutraDoInicio()" hidden>Começar outra partida</button>
     <button id="inicio-sala" class="inicio-grande" onclick="irParaSala()">
       <svg class="icone" aria-hidden="true"><use href="#i-sala"/></svg>
       <span><strong id="inicio-sala-titulo">Jogar em sala</strong><small id="inicio-sala-sub">Cada um no seu aparelho, com pódio no final</small></span>
@@ -219,7 +221,6 @@
   </div>
 
   <div class="acoes acoes-jogo">
-    <button id="botao-novo-jogo" onclick="novoJogo()">Novo jogo</button>
     <button id="botao-desfazer" onclick="desfazer()" aria-label="Desfazer a última jogada"><svg class="icone" aria-hidden="true"><use href="#i-desfazer"/></svg>Desfazer</button>
     <button class="botao-dados principal" onclick="abrirDados()" aria-label="Dados"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>Dados</button>
   </div>
@@ -975,8 +976,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=166"></script>
-<script src="app.js?v=166"></script>
+<script src="dica.js?v=167"></script>
+<script src="app.js?v=167"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -990,7 +991,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=166"></script>
+<script type="module" src="familia.js?v=167"></script>
 
 <!-- Service Worker -->
 <script>

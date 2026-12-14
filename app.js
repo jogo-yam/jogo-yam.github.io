@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 166;
+const VERSAO = 167;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -728,7 +728,7 @@ function buildTable() {
 function calcular() {
   atualizarTotais(body, totalGeral, state);
   marcarProximas();
-  atualizarBotaoNovoJogo();
+  atualizarBotoesDoJogo();
   mostrarRodadas();
 }
 
@@ -2090,19 +2090,15 @@ function mostrarCarimbo(grande, pequeno) {
   setTimeout(() => c.remove(), 2000);
 }
 
-// Botão de baixo, conforme a situação: numa sala "Sair da sala"; com a partida
-// em andamento "Encerrar"; com a tabela vazia ou terminada "Novo jogo".
+// Em que pé está a tabela: numa sala (ainda sem pódio), pela metade, terminada
+// ou vazia. Decide o que o Começar outra e o Nova partida do início fazem.
 function situacaoDoJogo() {
   if (window.familia && familia.ativa() && !familia.revelada()) return "sala";
   if (partidaTemValores(state) && !partidaCompleta()) return "andamento";
   return partidaTemValores(state) ? "terminada" : "vazia";
 }
 
-function atualizarBotaoNovoJogo() {
-  const botao = document.getElementById("botao-novo-jogo");
-  const situacao = situacaoDoJogo();
-  botao.textContent = { sala: "Sair da sala", andamento: "Novo jogo", terminada: "Novo jogo", vazia: "Novo jogo" }[situacao];
-  botao.disabled = situacao === "vazia";
+function atualizarBotoesDoJogo() {
   atualizarBotaoDados();
   ajustarBotoesDeBaixo();
 }
@@ -2124,8 +2120,8 @@ function atualizarBotaoDados() {
   if (bloqueado && janela && !janela.hidden) janela.hidden = true;
 }
 
-// Fileira de baixo do jogo (Novo jogo, Desfazer, Dados): mede se o
-// texto de algum botão vaza (letra maior em alguns Android, "Sair da sala").
+// Fileira de baixo do jogo (Desfazer e Dados): mede se o
+// texto de algum botão vaza (letra maior em alguns Android).
 // Vazou: aperta a fileira; vazou de novo: o Desfazer fica só com o ícone.
 function ajustarBotoesDeBaixo() {
   const fileira = document.querySelector("#tela-jogo .acoes-jogo");
@@ -2136,25 +2132,44 @@ function ajustarBotoesDeBaixo() {
   if (vaza()) fileira.classList.add("so-icone");
 }
 
+// Encerra a tabela de agora (perguntando) e zera para outra partida. Devolve
+// true se zerou. Na tela, vem do "Começar outra partida" do início (só aparece
+// com uma partida sozinho pela metade); numa sala, pausa ou desiste antes.
 async function novoJogo() {
   const temValores = partidaTemValores(state);
   const situacao = situacaoDoJogo();
 
   if (situacao === "sala") {
     // pausar ou desistir (como no Sair); a tabela vai para o histórico e zera
-    if (!await familia.sairPerguntando({ paraOutra: true })) return;
+    if (!await familia.sairPerguntando({ paraOutra: true })) return false;
   } else if (situacao === "andamento") {
     if (!await confirmar("Começar outra partida?",
       desafioDaTabela() ? "O desafio fica como desistência: não dá para voltar a ele. A tabela fica zerada."
-        : "Esta fica em pausa no histórico: dá para continuar depois. A tabela fica zerada.", "Começar")) return;
+        : "Esta fica em pausa no histórico: dá para continuar depois. A tabela fica zerada.", "Começar")) return false;
   } else if (situacao === "terminada") {
-    if (!await confirmar("Novo jogo", "Começar um novo jogo com a tabela zerada?", "Começar")) return;
+    if (!await confirmar("Nova partida", "Começar uma partida nova com a tabela zerada?", "Começar")) return false;
   } else {
-    return; // tabela vazia: nada para encerrar
+    return false; // tabela vazia: nada para encerrar
   }
 
   if (temValores) salvarPartidaAtual(); // se já estava salva, só atualiza
   comecarNovaPartida();
+  return true;
+}
+
+async function comecarOutraDoInicio() {
+  if (await novoJogo()) mostrarTela("tela-jogo");
+}
+
+// O botão grande do início. Com a partida terminada (fora de sala), "Nova
+// partida" começa outra de verdade: a terminada já está no histórico. Senão,
+// abre a tabela como está (continuar, ou a sala).
+function jogarDoInicio() {
+  if (situacaoDoJogo() === "terminada" && !(window.familia && familia.ativa())) {
+    salvarPartidaAtual(); // se já estava salva, só atualiza
+    comecarNovaPartida();
+  }
+  mostrarTela("tela-jogo");
 }
 
 // ---------- telas ----------
@@ -2259,6 +2274,7 @@ function atualizarInicio() {
   const casas = LINHAS_JOGO.reduce((n, l) => n + [0, 1, 2, 3].filter(c => preenchida(l, c)).length, 0);
   const emAndamento = casas > 0 && !partidaCompleta();
   document.getElementById("inicio-jogar-titulo").textContent = emAndamento ? "Continuar partida" : "Nova partida";
+  document.getElementById("inicio-outra").hidden = situacaoDoJogo() !== "andamento";
   document.getElementById("inicio-jogar-sub").textContent = emAndamento
     ? `${casas} de ${LINHAS_JOGO.length * 4} casas marcadas`
     : "Marque os pontos com os seus dados ou os do app";

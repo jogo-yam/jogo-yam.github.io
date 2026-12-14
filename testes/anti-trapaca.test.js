@@ -1,4 +1,4 @@
-// Botão de baixo conforme a situação e as regras anti-trapaça da sala.
+// Em que pé está a tabela (o que o início oferece) e as regras anti-trapaça da sala.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { carregarApp, tabelaCompleta } = require("./carregar-app.js");
@@ -9,16 +9,49 @@ const naSala = (rodar, { soDados = false, podeDesfazer = true } = {}) => rodar(`
   podeDesfazer: () => ${podeDesfazer}, podeJogar: () => true, sincronizar() {}, mesaMudou() {}
 }`);
 
-test("botão de baixo: Novo jogo, Encerrar ou Sair da sala", () => {
+test("situação da tabela: vazia, pela metade, terminada ou numa sala", () => {
   const { app, rodar } = carregarApp();
   rodar("state = {}");
   assert.equal(app.situacaoDoJogo(), "vazia");
   rodar(`state = { "0-0": "3" }`);
-  assert.equal(app.situacaoDoJogo(), "andamento", "partida pela metade: Encerrar");
+  assert.equal(app.situacaoDoJogo(), "andamento", "partida pela metade: o início oferece Começar outra");
   rodar(`state = ${JSON.stringify(tabelaCompleta())}`);
   assert.equal(app.situacaoDoJogo(), "terminada");
   naSala(rodar);
   assert.equal(app.situacaoDoJogo(), "sala");
+});
+
+test("início: Nova partida com a terminada começa outra; pela metade, Continuar abre como está", async () => {
+  const { app, rodar } = carregarApp({ extras: { scrollTo() {} } });
+  const cheia = JSON.stringify(tabelaCompleta());
+  rodar(`state = ${cheia}`);
+  rodar("salvarPartidaAtual()"); // o Fim de jogo já salvou
+  rodar("jogarDoInicio()");
+  assert.equal(app.situacaoDoJogo(), "vazia", "começou outra de verdade");
+  assert.equal(rodar("historico.length"), 1, "a terminada continua no histórico, uma vez só");
+
+  rodar(`state = { "0-0": "3" }`);
+  rodar("jogarDoInicio()");
+  assert.equal(app.situacaoDoJogo(), "andamento", "pela metade: só abre a tabela");
+
+  // Começar outra partida: pergunta; Cancelar deixa como está, Começar põe em pausa e zera
+  const perguntas = [];
+  let resposta = false;
+  rodar("this").__perguntar = async o => { perguntas.push(o.titulo); return resposta; };
+  rodar("perguntar = o => globalThis.__perguntar(o)");
+  await rodar("comecarOutraDoInicio()");
+  assert.equal(app.situacaoDoJogo(), "andamento", "cancelou: a partida continua");
+  resposta = true;
+  await rodar("comecarOutraDoInicio()");
+  assert.deepEqual([...perguntas], ["Começar outra partida?", "Começar outra partida?"]);
+  assert.equal(app.situacaoDoJogo(), "vazia", "zerou para outra");
+  assert.equal(rodar("historico.length"), 2, "a de antes ficou em pausa no histórico");
+
+  // pódio da sala ainda aberto: Nova partida não zera a tabela da sala
+  rodar(`state = ${cheia}`);
+  rodar("window.familia = { ativa: () => true, revelada: () => true }");
+  rodar("jogarDoInicio()");
+  assert.equal(app.situacaoDoJogo(), "terminada", "a tabela da sala fica");
 });
 
 test("sala com só os dados do app: ninguém digita pontos", () => {
