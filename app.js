@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 175;
+const VERSAO = 176;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -4520,8 +4520,7 @@ function sortearFace() {
   return 1 + (n[0] % 6);
 }
 
-// No começo da vez, abrir os dados já rola (sem o passo "Toque em Rolar"); no
-// meio da vez, só mostra os dados como estão.
+// Abrir os dados só mostra os dados (no começo da vez, a pessoa toca em Rolar).
 function abrirDados() {
   if (dadosBloqueados()) return;
   if (!podeJogarAgora()) return;
@@ -4530,7 +4529,6 @@ function abrirDados() {
   desenharDados();
   document.getElementById("janela-dados").hidden = false;
   ajustarBotoesDosDados();
-  if (mesa.jogada === 0) rolarDados();
 }
 
 function fecharDados() {

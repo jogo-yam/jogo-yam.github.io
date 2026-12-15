@@ -225,7 +225,7 @@ test("sala simulada: os dados ficam com a tabela — rolar sozinho não entra na
   const banco = new Banco();
   const ana = celular(banco, "uidAna", "Ana");
   // sozinha, com a tabela vazia: rola (a 1ª jogada) e cria a sala
-  ana.rodar("abrirDados()");
+  ana.rodar("abrirDados(); rolarDados()");
   await assentar(800);
   assert.equal(ana.rodar("mesa.jogada"), 1);
   const codigo = await ana.familia('criar("Ana", "vez", true)');
@@ -236,7 +236,7 @@ test("sala simulada: os dados ficam com a tabela — rolar sozinho não entra na
   await ana.familia("comecarPartida()");
   await assentar();
   // na sala, a vez da Ana: as 3 jogadas
-  ana.rodar("abrirDados()");
+  ana.rodar("abrirDados(); rolarDados()");
   await assentar(800);
   for (let i = 0; i < 2; i++) { ana.rodar("rolarDados()"); await assentar(800); }
   const vez = ana.rodar("JSON.stringify([mesa.jogada, mesa.valores])");
@@ -247,7 +247,7 @@ test("sala simulada: os dados ficam com a tabela — rolar sozinho não entra na
   ana.responder(true); // Sair → Pausar
   await ana.familia("confirmarSair()");
   await assentar();
-  ana.rodar("comecarNovaPartida(); abrirDados()");
+  ana.rodar("comecarNovaPartida(); abrirDados(); rolarDados()");
   await assentar(800);
   assert.equal(ana.rodar("mesa.jogada"), 1, "sozinha: outra vez");
   await ana.familia(`entrar("${codigo}", "Ana")`);

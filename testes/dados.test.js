@@ -190,7 +190,7 @@ test("sem rolar de novo antes de anotar: a mesa fica guardada", async () => {
   assert.equal(rodar("dadosParaNovaVez"), false, "desfez: não dá para rolar de novo");
 });
 
-test("abrir os dados no começo da vez já rola; depois da 3ª jogada, a janela fica aberta até a pessoa tocar em Marcar", async () => {
+test("abrir os dados não rola sozinho; depois da 3ª jogada, a janela fica aberta até a pessoa tocar em Marcar", async () => {
   const { app, rodar } = carregarApp();
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const mesa = () => JSON.parse(rodar("JSON.stringify(mesa)"));
@@ -198,8 +198,8 @@ test("abrir os dados no começo da vez já rola; depois da 3ª jogada, a janela 
   rodar("state = {}");
   app.novaVez();
   app.abrirDados();
-  assert.equal(mesa().jogada, 1, "abriu no começo da vez: já rolou");
-  await esperar(900);
+  assert.equal(mesa().jogada, 0, "abriu no começo da vez: não rolou sozinho");
+  app.rolarDados(); await esperar(900);
   app.abrirDados();
   assert.equal(mesa().jogada, 1, "no meio da vez, abrir só mostra os dados");
   app.rolarDados(); await esperar(900);
