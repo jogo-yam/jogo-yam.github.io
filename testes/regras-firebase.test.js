@@ -93,6 +93,24 @@ test("regras: cada um só grava no próprio jogador, sempre com nome e números 
   assert.equal(await apagar("uidBia", eu), "ok", "sair da sala");
 });
 
+test("regras: quem desiste da sala fica marcado (só o próprio, uma vez, com o nome dele na sala)", { skip: pular }, async () => {
+  const codigo = await salaDaAna();
+  const em = { ".sv": "timestamp" };
+  const desistiu = uid => `partidas/${codigo}/desistiram/${uid}`;
+  assert.equal(await mudar("uidBia", `partidas/${codigo}/jogadores/uidBia`, { dadosDaVez: { valores: [1, 2, 3, 4, 5], segurados: [true, false, false, false, false], jogada: 2, casas: 0 } }),
+    "ok", "a sala guarda os dados da vez");
+  assert.equal(await gravar("uidAna", desistiu("uidBia"), { nome: "Bia", em }), "negado", "não marca os outros");
+  assert.equal(await gravar("uidBia", desistiu("uidBia"), { nome: "Outra", em }), "negado", "com o nome dela na sala");
+  assert.equal(await gravar("uidBia", desistiu("uidBia"), { nome: "Bia", em: 5 }), "negado", "com a hora do servidor");
+  assert.equal(await gravar("uidBia", desistiu("uidBia"), { nome: "Bia", em, extra: 1 }), "negado");
+  assert.equal(await gravar("uidX", desistiu("uidX"), { nome: "X", em }), "negado", "só quem está na sala");
+  assert.equal(await gravar("uidBia", desistiu("uidBia"), { nome: "Bia", id: "jbia", em }), "ok");
+  assert.equal(await gravar("uidBia", desistiu("uidBia"), { nome: "Bia", em }), "negado", "uma vez só");
+  assert.equal(await apagar("uidBia", desistiu("uidBia")), "negado", "nem apaga");
+  assert.equal(await apagar("uidBia", `partidas/${codigo}/jogadores/uidBia`), "ok", "e sai da sala");
+  assert.equal(await ler("uidAna", `${desistiu("uidBia")}/nome`), "Bia", "quem fica vê");
+});
+
 test("regras: o nome na sala é de quem é dono do nome de usuário (e passa para o outro aparelho)", { skip: pular }, async () => {
   const codigo = await salaDaAna();
   const nome = `partidas/${codigo}/nomes/ana`;

@@ -194,3 +194,50 @@ test("backup: partidas que vêm de arquivo ficam no histórico, mas não valem p
   rodar("delete historico[0].importada; historico[0].valores = " + JSON.stringify(tabelaCompleta()));
   assert.ok(rodar("melhorPartida(historico)"), "jogada de verdade numa sala vale");
 });
+
+test("dados de outra tabela não servem: sozinho, rolou; a tabela virou de uma sala; Marcar e Rolar começam do zero", () => {
+  const { rodar } = carregarApp({ performance, requestAnimationFrame: f => setTimeout(f, 16) });
+  rodar(`state = {}; limparJogadas(); dadosParaNovaVez = false; mesa.valores = [6, 6, 6, 6, 6]; mesa.jogada = 1; mesa.segurados = [false, false, false, false, false]; mesa.dona = ""; mesa.casas = 0`);
+  assert.equal(rodar("mesaDeOutraTabela()"), false, "sozinho: os dados são dessa tabela");
+  rodar(`marcarSalaDaTabela("12345", { modo: "vez", soDados: true })`);
+  assert.equal(rodar("mesaDeOutraTabela()"), true, "a tabela agora é da sala");
+  rodar("novaVez()");
+  assert.equal(rodar("mesa.jogada"), 0);
+  assert.equal(rodar("mesa.dona"), "sala:12345");
+  // a vez pela metade da sala fica guardada ao trocar de tabela, e volta com ela
+  rodar("mesa.valores = [1, 2, 3, 4, 5]; mesa.jogada = 2; mesa.casas = 0");
+  rodar("marcarSalaDaTabela(null); novaVez()");
+  assert.equal(rodar("mesa.jogada"), 0, "sozinho: do zero");
+  rodar(`marcarSalaDaTabela("12345", { modo: "vez", soDados: true }); novaVez()`);
+  assert.equal(rodar("JSON.stringify([mesa.jogada, mesa.valores])"), "[2,[1,2,3,4,5]]", "de volta à sala: a mesma vez");
+  // com outra casa marcada, a vez guardada não serve
+  rodar("mesa.jogada = 2; marcarSalaDaTabela(null); novaVez(); state = { '0-0': '3' }");
+  rodar(`marcarSalaDaTabela("12345", { modo: "vez", soDados: true }); novaVez()`);
+  assert.equal(rodar("mesa.jogada"), 0);
+});
+
+test("ranking do mês: vale a hora do servidor em que a partida terminou, não o relógio do aparelho", () => {
+  const { rodar } = carregarApp();
+  // o relógio do aparelho dizia 30 de novembro; a sala (o servidor), 3 de dezembro
+  const p = { id: 1, data: "2026-11-30T12:00:00.000Z", total: 0, emSala: 2, valores: tabelaCompleta(), terminouEm: Date.parse("2026-12-03T12:00:00.000Z") };
+  rodar(`historico = [${JSON.stringify(p)}]`);
+  assert.equal(rodar('melhorPartidaDoMes(historico, "2026-11")'), null, "não é de novembro");
+  assert.equal(rodar('melhorPartidaDoMes(historico, "2026-12").data'), "2026-12-03T12:00:00.000Z");
+  // o desafio diz a hora (do servidor) em que o resultado chegou
+  rodar(`historico.push({ id: 2, data: "2026-11-30T13:00:00.000Z", total: 0, valores: ${JSON.stringify(tabelaCompleta())}, desafio: { codigo: "abcdefgh", contra: ["Eva"] } })`);
+  rodar(`salvarHistorico = () => {}; anotarQuandoTerminou(Date.parse("2026-12-04T10:00:00.000Z"), "abcdefgh")`);
+  assert.equal(rodar("historico[1].terminouEm"), Date.parse("2026-12-04T10:00:00.000Z"));
+  assert.equal(rodar('dataDaPartida(historico[1])'), "2026-12-04T10:00:00.000Z");
+});
+
+test("ranking: o desafio só entra quando todos jogaram (o total de quem jogou primeiro não aparece antes)", () => {
+  const { rodar } = carregarApp();
+  const desafio = (extra = {}) => ({ id: 1, data: "2026-12-20T10:00:00.000Z", total: 0, valores: tabelaCompleta(), desafio: { codigo: "abcdefgh", contra: ["Eva"], ...extra } });
+  rodar(`historico = [${JSON.stringify(desafio())}]`);
+  assert.equal(rodar("melhorPartida(historico)"), null, "Eva ainda não jogou: fora do ranking");
+  assert.equal(rodar("partidaDisputada(historico[0])"), true, "mas continua sendo um desafio (a tabela fecha)");
+  rodar(`historico = [${JSON.stringify(desafio({ fechado: true }))}]`);
+  assert.ok(rodar("melhorPartida(historico)"), "todos jogaram: entra");
+  rodar(`historico = [${JSON.stringify({ ...desafio(), data: "2026-12-01T10:00:00.000Z" })}]`);
+  assert.ok(rodar("melhorPartida(historico)"), "os de antes desta regra continuam valendo");
+});

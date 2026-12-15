@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 174;
+const VERSAO = 175;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -1022,7 +1022,7 @@ function desenharPodio(p, verTabela, partidaDoHistorico = null) {
       li.onclick = verTabela(j);
     }
   });
-  p.naoTerminaram.forEach(j => linha(j, "–", "não terminou", "nao-terminou"));
+  p.naoTerminaram.forEach(j => linha(j, "–", j.desistiu ? "desistiu" : "não terminou", "nao-terminou"));
   lista.hidden = lista.children.length === 0;
   el("podio-dica").hidden = !p.terminaram.some(podeVer);
   desenharDestaquesDoPodio(p.terminaram);
@@ -1330,7 +1330,7 @@ async function gerarImagemPodio(p, dataIso) {
   // lista de quem ficou do 4º em diante e de quem não terminou
   const linhas = [
     ...p.terminaram.slice(3).map(j => [`${j.posicao}º`, j.nome, `${j.total} pts`, j]),
-    ...p.naoTerminaram.map(j => ["–", j.nome, "não terminou", j])
+    ...p.naoTerminaram.map(j => ["–", j.nome, j.desistiu ? "desistiu" : "não terminou", j])
   ];
   const cabem = linhas.length > 5 ? 4 : 5;
   const alturaLista = (Math.min(linhas.length, cabem) + (linhas.length > cabem ? 1 : 0)) * 54;
@@ -1915,6 +1915,22 @@ document.addEventListener("visibilitychange", () => {
 // Some com o "voltar para a sala" das partidas daquela sala (os outros já
 // terminaram, ou a partida seguiu sem você): a partida fica no histórico, para
 // terminar sozinho.
+// Desistiu da sala (ou a sala seguiu sem quem pausou): a tabela fica sua, como
+// sozinho, e a partida do histórico guarda contra quem foi (no "você contra
+// cada um", conta como derrota). Sem nada marcado, não conta.
+function desistiuDaSala(codigo, contra) {
+  if (!partidaTemValores(state)) return;
+  const daTabela = salaDaTabela();
+  if (daTabela && daTabela.codigo === codigo) marcarSalaDaTabela(null);
+  salvarPartidaAtual();
+  const p = entradaDaPartidaAtual();
+  if (!p) return;
+  delete p.codigoSala;
+  delete p.jeitoSala;
+  if (Array.isArray(contra) && contra.length) p.salaDesistida = { codigo, contra };
+  salvarHistorico();
+}
+
 function esquecerSala(codigo) {
   const daTabela = salaDaTabela();
   if (daTabela && daTabela.codigo === codigo) marcarSalaDaTabela(null);
@@ -4202,7 +4218,79 @@ function guardarMesa() {
     ? salva.segurados.map(Boolean) : [false, false, false, false, false];
   mesa.jogada = Math.min(3, Math.max(0, Number(salva.jogada) || 0));
   dadosParaNovaVez = salva.novaVez === true;
+  if (typeof salva.dona === "string") mesa.dona = salva.dona;
+  if (Number.isInteger(salva.casas)) mesa.casas = salva.casas;
 })();
+
+// ---------- os dados são da tabela ----------
+// Os dados de uma vez pela metade valem só para a tabela em que foram rolados
+// (mesa.dona: "sala:<código>", "desafio:<código>" ou "" sozinho) e com as
+// casas que ela tinha (mesa.casas). Rolar sozinho e entrar na sala não leva os
+// dados junto; e a vez pela metade de uma sala fica guardada (aqui e na
+// própria sala): trocar de partida, pausar, continuar em outro aparelho ou
+// voltar para a sala não dá dados novos para a mesma vez.
+const CHAVE_DADOS_DAS_SALAS = "yam-dados-das-salas";
+function chaveDaMesa() {
+  const d = desafioDaTabela();
+  if (d) return `desafio:${d.codigo}`;
+  const s = salaDaTabela();
+  return s ? `sala:${s.codigo}` : "";
+}
+const vezPelaMetade = () => mesa.jogada > 0 && !dadosParaNovaVez;
+const dadosDaVez = () => ({ valores: [...mesa.valores], segurados: [...mesa.segurados], jogada: mesa.jogada, casas: mesa.casas });
+// (do banco, a lista pode chegar como objeto { 0: …, 1: … })
+const comoLista = v => (Array.isArray(v) ? v : v && typeof v === "object" ? [0, 1, 2, 3, 4].map(i => v[i]) : null);
+const vezGuardadaValida = d => {
+  const valores = d && typeof d === "object" ? comoLista(d.valores) : null;
+  return !!valores && valores.length === 5 && valores.every(f => Number.isInteger(f) && f >= 1 && f <= 6) &&
+    Number.isInteger(d.jogada) && d.jogada >= 1 && d.jogada <= 3 && Number.isInteger(d.casas);
+};
+
+// A mesa de agora é de outra tabela (ou de antes de marcar algo por fora)?
+function mesaDeOutraTabela() {
+  if (!vezPelaMetade()) return false;
+  if (mesa.dona === undefined) { mesa.dona = chaveDaMesa(); mesa.casas = casasMarcadas(); return false; } // (guardada antes desta versão)
+  return mesa.dona !== chaveDaMesa() || mesa.casas !== casasMarcadas();
+}
+
+function guardarDadosDaSala() {
+  if (!vezPelaMetade() || !/^sala:/.test(mesa.dona || "")) return;
+  const todas = ler(CHAVE_DADOS_DAS_SALAS, {});
+  for (const [codigo, d] of Object.entries(todas)) if (!d || !(Date.now() - d.em < 7 * 24 * 60 * 60 * 1000)) delete todas[codigo];
+  todas[mesa.dona.slice(5)] = { ...dadosDaVez(), em: Date.now() };
+  try { localStorage.setItem(CHAVE_DADOS_DAS_SALAS, JSON.stringify(todas)); } catch {}
+}
+
+// Voltando para a tabela de uma sala no meio da vez: os dados de antes (os
+// guardados aqui ou os que a sala guardou), o que estiver mais adiante.
+// daSala: os que a sala guardou (um, ou uma lista).
+function retomarDadosDaSala(daSala = null) {
+  if (!/^sala:/.test(mesa.dona || "")) return;
+  const codigo = mesa.dona.slice(5);
+  const todas = ler(CHAVE_DADOS_DAS_SALAS, {});
+  const casas = casasMarcadas();
+  const achados = [...[].concat(daSala), todas[codigo]].filter(d => vezGuardadaValida(d) && d.casas === casas).sort((a, b) => b.jogada - a.jogada);
+  if (todas[codigo]) {
+    delete todas[codigo];
+    try { localStorage.setItem(CHAVE_DADOS_DAS_SALAS, JSON.stringify(todas)); } catch {}
+  }
+  const d = achados[0];
+  if (!d) return;
+  mesa.valores = [...comoLista(d.valores)];
+  const segurados = comoLista(d.segurados);
+  mesa.segurados = segurados ? segurados.map(Boolean) : [false, false, false, false, false];
+  mesa.jogada = d.jogada;
+  mesa.casas = casas;
+}
+
+// Entrando (ou voltando) numa sala: a vez pela metade desta sala continua (a
+// deste aparelho ou a que a sala guardou, a que estiver mais adiante); dados de
+// outra tabela não entram.
+function dadosAoEntrarNaSala(daSala = null) {
+  const aqui = vezPelaMetade() && mesa.dona === chaveDaMesa() && mesa.casas === casasMarcadas();
+  if (aqui && ![].concat(daSala).some(d => vezGuardadaValida(d) && d.casas === mesa.casas && d.jogada > mesa.jogada)) return;
+  novaVez(daSala);
+}
 let rolandoDados = false;
 const PONTOS_DO_DADO = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
@@ -4438,7 +4526,7 @@ function abrirDados() {
   if (dadosBloqueados()) return;
   if (!podeJogarAgora()) return;
   sairDoModoMarcar();
-  if (dadosParaNovaVez) novaVez();
+  if (dadosParaNovaVez || mesaDeOutraTabela()) novaVez();
   desenharDados();
   document.getElementById("janela-dados").hidden = false;
   ajustarBotoesDosDados();
@@ -4449,10 +4537,15 @@ function fecharDados() {
   document.getElementById("janela-dados").hidden = true;
 }
 
-function novaVez() {
+function novaVez(daSala = null) {
+  sairDoModoMarcar();
+  guardarDadosDaSala(); // a vez pela metade de uma sala fica guardada
   mesa.jogada = 0;
   mesa.segurados = [false, false, false, false, false];
   dadosParaNovaVez = false;
+  mesa.dona = chaveDaMesa();
+  mesa.casas = casasMarcadas();
+  retomarDadosDaSala(daSala);
   guardarMesa();
   atualizarBotaoDesfazer();
   desenharDados();
@@ -4480,12 +4573,16 @@ function avisarMesa() {
 }
 
 function rolarDados() {
-  if (rolandoDados || mesa.jogada >= 3) return;
+  if (rolandoDados) return;
+  if (mesaDeOutraTabela()) novaVez();
+  if (mesa.jogada >= 3) return;
   const soltos = [0, 1, 2, 3, 4].filter(i => !mesa.segurados[i]);
   if (soltos.length === 0) return;
   rolandoDados = true;
   dadosParaNovaVez = false;
   mesa.jogada++;
+  mesa.dona = chaveDaMesa();
+  mesa.casas = casasMarcadas();
   // o resultado sai já no começo e fica guardado (recarregar no meio não rola de novo)
   const resultado = mesa.valores.map((f, i) => (soltos.includes(i) ? faceNova(i) : f));
   try {
@@ -4629,6 +4726,7 @@ function marcarCasa(key, valor) {
 
 body.addEventListener("click", evento => {
   if (!casasMarcaveis) return;
+  if (mesaDeOutraTabela()) { sairDoModoMarcar(); return; } // (dados de outra tabela)
   const td = evento.target.closest("td[data-key]");
   if (td && td.dataset.key in casasMarcaveis) marcarCasa(td.dataset.key, casasMarcaveis[td.dataset.key]);
 });
@@ -5776,7 +5874,7 @@ function tabelaDeSalaFora() {
 function partidaFechada() {
   if (!partidaCompleta()) return false;
   if (window.familia && familia.ativa() && !familia.revelada()) return false; // os outros ainda jogam: regras da sala
-  return valeParaRanking(entradaDaPartidaAtual());
+  return partidaDisputada(entradaDaPartidaAtual());
 }
 const AVISO_PARTIDA_FECHADA = ["Partida encerrada",
   "Ela já valeu para o ranking (e para quem jogou com você): a tabela não muda mais."];
@@ -5801,7 +5899,8 @@ function podeJogarAgora() {
 
 // ---------- você contra cada um ----------
 // Nas partidas em sala e nos desafios do histórico, quantas vezes você ficou na
-// frente de cada pessoa (só conta quem terminou). tipo: "sala", "desafio" ou os dois.
+// frente de cada pessoa. Desistir conta como derrota para quem desistiu (e
+// vitória para quem terminou), sem pontos na média. tipo: "sala", "desafio" ou os dois.
 
 const normalizarNome = nome => String(nome).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .toLowerCase().trim().replace(/\s+/g, " ");
@@ -5809,33 +5908,57 @@ const normalizarNome = nome => String(nome).normalize("NFD").replace(/[\u0300-\u
 // Cada pessoa é achada pela identidade (que não muda quando ela troca de nome).
 // Partidas de antes da identidade só têm o nome: se esse nome já apareceu com
 // uma identidade em outra partida, contam para a mesma pessoa.
+// A partida de quem desistiu da sala (ou foi dispensado): perdeu de quem estava lá.
+function podioDaSalaDesistida(p) {
+  const d = p && p.salaDesistida;
+  if (!d || !Array.isArray(d.contra) || !d.contra.length) return null;
+  return { terminaram: d.contra.filter(j => j && typeof j.nome === "string").map(j => ({ nome: j.nome, ...(j.id ? { id: j.id } : {}) })),
+    naoTerminaram: [{ nome: "", eu: true, desistiu: true }] };
+}
+
 function confrontos(partidas, tipo = "todos") {
-  const podioDe = p => (tipo !== "desafio" && p.sala && p.sala.podio) || (tipo !== "sala" && !p.sala && podioDoDesafio(p)) || null;
-  const salas = partidas.map(podioDe)
-    .filter(podio => podio && Array.isArray(podio.terminaram) && podio.terminaram.some(j => j.eu));
+  const podioDe = p => (tipo !== "desafio" && ((p.sala && p.sala.podio) || podioDaSalaDesistida(p))) ||
+    (tipo !== "sala" && !p.sala && podioDoDesafio(p)) || null;
+  const fora = podio => (Array.isArray(podio.naoTerminaram) ? podio.naoTerminaram : []);
+  // contra quem foi (e como): terminei → contra quem terminou (pontos) e quem desistiu (venci);
+  // desisti → perdi de quem terminou
+  const adversarios = podio => {
+    if (!podio || !Array.isArray(podio.terminaram)) return null;
+    const eu = podio.terminaram.find(j => j.eu);
+    if (eu) {
+      return { eu, contra: [...podio.terminaram.filter(j => !j.eu).map(j => ({ outro: j, pontos: true })),
+        ...fora(podio).filter(j => !j.eu && j.desistiu).map(j => ({ outro: j, venci: true }))] };
+    }
+    if (!fora(podio).some(j => j.eu && j.desistiu)) return null;
+    return { eu: null, contra: podio.terminaram.filter(j => !j.eu).map(j => ({ outro: j, venci: false })) };
+  };
   const identidadeDoNome = new Map();
-  for (const podio of salas) {
-    for (const j of podio.terminaram) if (!j.eu && j.id) identidadeDoNome.set(normalizarNome(j.nome), identidadeReal(j.id));
+  for (const p of partidas) {
+    const a = adversarios(podioDe(p));
+    if (a) for (const { outro: j } of a.contra) if (j.id) identidadeDoNome.set(normalizarNome(j.nome), identidadeReal(j.id));
   }
   const porPessoa = new Map();
   for (const p of partidas) {
-    const podio = podioDe(p);
-    if (!podio || !Array.isArray(podio.terminaram)) continue;
-    const eu = podio.terminaram.find(j => j.eu);
-    if (!eu) continue;
-    for (const outro of podio.terminaram) {
-      if (outro.eu) continue;
+    const a = adversarios(podioDe(p));
+    if (!a) continue;
+    for (const { outro, pontos, venci } of a.contra) {
       const chave = identidadeReal(outro.id) || identidadeDoNome.get(normalizarNome(outro.nome)) ||
         identidadeReal(((nomesAtuais && nomesAtuais.antigos) || {})[chaveDeNome(outro.nome || "")]) || `nome:${normalizarNome(outro.nome)}`;
       const c = porPessoa.get(chave) ||
-        { nome: outro.nome, partidas: 0, vitorias: 0, derrotas: 0, empates: 0, meus: 0, deles: 0, data: "",
+        { nome: outro.nome, partidas: 0, vitorias: 0, derrotas: 0, empates: 0, meus: 0, deles: 0, comPontos: 0, desistencias: 0, data: "",
           id: chave.startsWith("nome:") ? null : chave, corMesa: null };
       c.partidas++;
-      c.meus += eu.total;
-      c.deles += outro.total;
-      if (eu.total > outro.total) c.vitorias++;
-      else if (eu.total < outro.total) c.derrotas++;
-      else c.empates++;
+      if (pontos) {
+        c.comPontos++;
+        c.meus += a.eu.total;
+        c.deles += outro.total;
+        if (a.eu.total > outro.total) c.vitorias++;
+        else if (a.eu.total < outro.total) c.derrotas++;
+        else c.empates++;
+      } else {
+        c.desistencias++; // (alguém desistiu: sem pontos)
+        if (venci) c.vitorias++; else c.derrotas++;
+      }
       if ((p.data || "") >= c.data) { c.nome = outro.nome; c.data = p.data || ""; c.corMesa = outro.corMesa || c.corMesa; } // o mais recente
       porPessoa.set(chave, c);
     }
@@ -5869,10 +5992,11 @@ function blocoConfrontos(partidas) {
     placar.setAttribute("aria-label", `Você ${c.vitorias}, ${c.nome} ${c.derrotas}`);
     li.appendChild(placar);
     li.appendChild(lado(c.nome, c.corMesa, c.id, c.nome, c.derrotas > c.vitorias));
-    const media = n => Math.round(n / c.partidas);
+    const media = n => Math.round(n / c.comPontos);
     li.appendChild(elemento("small", "confronto-info",
       `${c.partidas} partida${c.partidas === 1 ? "" : "s"}${c.empates ? ` · ${c.empates} empate${c.empates === 1 ? "" : "s"}` : ""}` +
-      ` · média ${media(c.meus)} × ${media(c.deles)}`));
+      (c.desistencias ? ` · ${c.desistencias} com desistência` : "") +
+      (c.comPontos ? ` · média ${media(c.meus)} × ${media(c.deles)}` : "")));
     ul.appendChild(li);
   }
   caixa.appendChild(ul);
@@ -6058,12 +6182,24 @@ function partidaTerminada(p) {
   return !!(p && p.valores && LINHAS_JOGO.every(l => [0, 1, 2, 3].every(c => (p.valores[`${l}-${c}`] ?? "") !== "")));
 }
 
+// Partida jogada contra alguém: numa sala com mais gente ou num desafio.
+function partidaDisputada(p) {
+  return !!p && ((p.sala && p.sala.jogadores >= 2) || p.emSala >= 2 ||
+    !!(p.desafio && Array.isArray(p.desafio.contra) && p.desafio.contra.length));
+}
+
+// Desafio que alguém ainda pode jogar: fica fora do ranking até todos jogarem
+// (ou o prazo acabar), para o total de quem jogou primeiro não aparecer (no
+// ranking ou no perfil) antes de os outros terminarem. Os de antes desta regra
+// continuam valendo como estavam.
+const DESAFIO_ESPERA_DESDE = "2026-12-14";
+const desafioEmAberto = p => !!(p && p.desafio && !p.desafio.fechado && String(p.data || "") >= DESAFIO_ESPERA_DESDE);
+
 // Vale para o ranking a partida jogada numa sala com mais alguém ou num desafio
 // (lá, só com os dados do app). Sozinho, dá para digitar qualquer ponto: fica
 // no histórico e no recorde pessoal. Importada de um arquivo de backup, não vale.
 function valeParaRanking(p) {
-  return !!p && !p.importada && ((p.sala && p.sala.jogadores >= 2) || p.emSala >= 2 ||
-    !!(p.desafio && Array.isArray(p.desafio.contra) && p.desafio.contra.length));
+  return partidaDisputada(p) && !p.importada && !desafioEmAberto(p);
 }
 
 // A partida que vai para o ranking: a de maior total; empate, a mais antiga.
@@ -6073,11 +6209,29 @@ function melhorPartida(lista) {
     if (!partidaTerminada(p) || !valeParaRanking(p)) continue;
     const total = calcularTotais(p.valores).geral;
     if (!Number.isFinite(total) || total < 0 || total > MAIOR_PONTUACAO) continue;
-    if (!melhor || total > melhor.total || (total === melhor.total && p.data < melhor.data)) {
-      melhor = { total, data: p.data };
+    const data = dataDaPartida(p);
+    if (!melhor || total > melhor.total || (total === melhor.total && data < melhor.data)) {
+      melhor = { total, data };
     }
   }
   return melhor;
+}
+
+// Quando a partida terminou: pela hora do servidor (sala e desafio), para o
+// relógio do aparelho não mudar de que mês ela é; senão, a data guardada.
+function dataDaPartida(p) {
+  return typeof p.terminouEm === "number" && Number.isFinite(p.terminouEm) ? new Date(p.terminouEm).toISOString() : p.data;
+}
+
+// A sala (ou o desafio) disse a hora do servidor em que esta partida terminou.
+function anotarQuandoTerminou(em, codigoDesafio = null) {
+  if (typeof em !== "number" || !Number.isFinite(em)) return;
+  const p = codigoDesafio
+    ? historico.find(x => x.desafio && x.desafio.codigo === codigoDesafio && partidaTerminada(x))
+    : partidaCompleta() && window.familia && familia.ativa() ? entradaDaPartidaAtual() : null;
+  if (!p || p.terminouEm === em) return;
+  p.terminouEm = em;
+  salvarHistorico();
 }
 
 // "2026-11": o mês de uma data (no fuso do aparelho).
@@ -6092,7 +6246,7 @@ const nomeDoMes = mes => NOMES_DOS_MESES[Number(String(mes).slice(5, 7)) - 1] ||
 
 // A melhor partida em sala ou desafio de um mês (para o ranking do mês).
 function melhorPartidaDoMes(lista, mes) {
-  return melhorPartida((lista || []).filter(p => p && mesDe(p.data) === mes));
+  return melhorPartida((lista || []).filter(p => p && mesDe(dataDaPartida(p)) === mes));
 }
 
 // "2026-10" para "2026-11"; "2025-12" para "2026-01".

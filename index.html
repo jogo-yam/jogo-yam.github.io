@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=174">
+  <link rel="manifest" href="manifest.json?v=175">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=174">
+  <link rel="stylesheet" href="style.css?v=175">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -340,7 +340,7 @@
         <li>O app só aceita valores possíveis e mostra qual é a próxima casa na descida e na subida.</li>
         <li>Errou? Use <strong>↶ Desfazer</strong>. Com os dados do app, ele vale até rolar os dados de novo.</li>
         <li>Para jogar junto, cada um no seu aparelho (celular ou computador): <strong>Jogar em sala → Criar sala</strong> e passe o código.
-          O pódio aparece quando todos terminam.</li>
+          O pódio aparece quando todos terminam. Desistir no meio (ou pausar e a sala seguir sem você) conta como derrota no "você contra cada um".</li>
         <li>Suas partidas ficam no <strong>Histórico</strong>, com estatísticas.</li>
       </ul>
     </div>
@@ -378,7 +378,9 @@
       <ul class="lista-dicas">
         <li>Só com os <strong>dados do app</strong>: não dá para digitar os pontos.</li>
         <li>O <strong>↶ Desfazer</strong> só vale antes de rolar de novo.</li>
-        <li>Largar no meio (começar outra partida ou entrar numa sala) conta como <strong>desistência</strong>.</li>
+        <li>Largar no meio (começar outra partida ou entrar numa sala) conta como <strong>desistência</strong>: é derrota no "você contra cada um".</li>
+        <li>O resultado de quem já jogou só aparece depois que você termina. No ranking, o desafio entra quando todos terminam
+          (ou quando acaba o prazo de 30 dias).</li>
         <li>Começou num aparelho, termina nele: não dá para começar o mesmo desafio em outro.</li>
       </ul>
       <p class="nota"><strong>Sala ou desafio?</strong> Na sala, vocês jogam juntos, na mesma hora, cada um
@@ -1023,8 +1025,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=174"></script>
-<script src="app.js?v=174"></script>
+<script src="dica.js?v=175"></script>
+<script src="app.js?v=175"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -1038,7 +1040,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=174"></script>
+<script type="module" src="familia.js?v=175"></script>
 
 <!-- Service Worker -->
 <script>

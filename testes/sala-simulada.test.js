@@ -221,6 +221,92 @@ test("sala simulada: seguir sem quem pausou e terminar com pódio", async () => 
   assert.ok(bia.legendas.some(([t]) => t === "A partida continuou sem você"));
 });
 
+test("sala simulada: os dados ficam com a tabela — rolar sozinho não entra na sala; a vez pela metade volta igual", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  // sozinha, com a tabela vazia: rola (a 1ª jogada) e cria a sala
+  ana.rodar("abrirDados()");
+  await assentar(800);
+  assert.equal(ana.rodar("mesa.jogada"), 1);
+  const codigo = await ana.familia('criar("Ana", "vez", true)');
+  assert.equal(ana.rodar("mesa.jogada"), 0, "os dados de sozinha não entram na sala");
+  const bia = celular(banco, "uidBia", "Bia");
+  await bia.familia(`entrar("${codigo}", "Bia")`);
+  await assentar();
+  await ana.familia("comecarPartida()");
+  await assentar();
+  // na sala, a vez da Ana: as 3 jogadas
+  ana.rodar("abrirDados()");
+  await assentar(800);
+  for (let i = 0; i < 2; i++) { ana.rodar("rolarDados()"); await assentar(800); }
+  const vez = ana.rodar("JSON.stringify([mesa.jogada, mesa.valores])");
+  assert.equal(JSON.parse(vez)[0], 3);
+  const naSala = banco.ler(`partidas/${codigo}/jogadores/uidAna/dadosDaVez`);
+  assert.equal(JSON.stringify([naSala.jogada, Object.values(naSala.valores)]), vez, "a sala guarda os dados da vez");
+  // pausa, joga outra sozinha (dados novos lá) e volta pelo código: a mesma vez
+  ana.responder(true); // Sair → Pausar
+  await ana.familia("confirmarSair()");
+  await assentar();
+  ana.rodar("comecarNovaPartida(); abrirDados()");
+  await assentar(800);
+  assert.equal(ana.rodar("mesa.jogada"), 1, "sozinha: outra vez");
+  await ana.familia(`entrar("${codigo}", "Ana")`);
+  await assentar();
+  assert.equal(ana.rodar("JSON.stringify([mesa.jogada, mesa.valores])"), vez, "de volta à sala: a mesma vez, sem rolar de novo");
+  // em outro aparelho (com o nome de usuário): também a mesma vez
+  comNomeDeUsuario(banco, ana);
+  const tablet = celular(banco, "uidAnaTablet", "Ana");
+  comNomeDeUsuario(banco, tablet);
+  await tablet.familia(`entrar("${codigo}", "Ana")`);
+  await assentar();
+  assert.equal(tablet.rodar("JSON.stringify([mesa.jogada, mesa.valores])"), vez, "no tablet: a mesma vez");
+});
+
+test("sala simulada: desistir conta como derrota no você contra cada um (e ser dispensado depois de pausar também)", async () => {
+  const banco = new Banco();
+  const { codigo, ana, bia, caio } = await salaComTres(banco);
+  ana.marcar("0-0", 3);
+  await assentar();
+  bia.marcar("0-0", 2);
+  await assentar();
+  caio.marcar("0-0", 1);
+  await assentar();
+  // Caio desiste
+  caio.responder("outro", true);
+  assert.equal(await caio.familia("sairPerguntando()"), true);
+  await assentar();
+  assert.equal(banco.ler(`partidas/${codigo}/desistiram/uidCaio/nome`), "Caio", "a sala fica sabendo");
+  const doCaio = JSON.parse(caio.rodar("JSON.stringify(historico[0])"));
+  assert.deepEqual(doCaio.salaDesistida.contra.map(j => j.nome).sort(), ["Ana", "Bia"]);
+  assert.equal(doCaio.codigoSala, undefined, "a tabela fica dele, como sozinho");
+  const caioContra = JSON.parse(caio.rodar("JSON.stringify(confrontos(historico))"));
+  assert.deepEqual(caioContra.map(c => [c.nome, c.vitorias, c.derrotas, c.desistencias]).sort(), [["Ana", 0, 1, 1], ["Bia", 0, 1, 1]]);
+  await assert.rejects(caio.familia(`entrar("${codigo}", "Caio")`), /desistiu desta partida/, "não volta");
+  // Bia pausa e Ana segue sem ela
+  ana.marcar("1-0", 6);
+  await assentar();
+  bia.responder(true); // Sair → Pausar
+  await bia.familia("confirmarSair()");
+  await assentar();
+  await ana.familia("continuarSemQuemFalta()");
+  await assentar();
+  // Ana termina: no pódio, Bia e Caio desistiram
+  ana.rodar(`state = ${JSON.stringify(tabelaCompleta())}; salvar(); verificarFimDeJogo(); avisarSala()`);
+  await assentar(300);
+  assert.equal(ana.familia("podioMostrado"), true);
+  const podio = JSON.parse(ana.familia("JSON.stringify(resultadoSala.podio)"));
+  assert.deepEqual(podio.naoTerminaram.map(j => [j.nome, !!j.desistiu]).sort(), [["Bia", true], ["Caio", true]]);
+  const anaContra = JSON.parse(ana.rodar("JSON.stringify(confrontos(historico))"));
+  assert.deepEqual(anaContra.map(c => [c.nome, c.vitorias, c.derrotas, c.comPontos]).sort(), [["Bia", 1, 0, 0], ["Caio", 1, 0, 0]],
+    "Ana ganha de quem desistiu (sem pontos na média)");
+  assert.equal(typeof ana.rodar("historico[0].terminouEm"), "number", "a hora em que terminou vem da sala (do servidor)");
+  // Bia volta: seguiram sem ela, e conta como derrota para ela
+  await bia.familia(`voltarParaSala("${codigo}")`);
+  assert.ok(bia.legendas.some(([t]) => t === "A partida continuou sem você"));
+  const biaContra = JSON.parse(bia.rodar("JSON.stringify(confrontos(historico))"));
+  assert.deepEqual(biaContra.map(c => [c.nome, c.vitorias, c.derrotas]), [["Ana", 0, 1]]);
+});
+
 test("sala simulada: revanche depois do pódio (um chama, o outro entra)", async () => {
   const banco = new Banco();
   const { codigo, ana, bia, caio } = await salaComTres(banco);
@@ -792,16 +878,24 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   eva.rodar("abrirDados(); rolarDados()");
   assert.equal(eva.rodar("JSON.stringify(mesa.valores)"), daAna, "as mesmas faces");
   assert.equal(eva.rodar("desafioDaTabela().dados"), 2, "Eva joga do mesmo jeito");
+  assert.equal(await eva.familia(`jogarDesafio("${codigo}")`), true, "tocar em Jogar de novo, no mesmo aparelho, só volta para a tabela");
   assert.ok(banco.ler(`desafios/${codigo}/comecou/jeva`), "fica marcado que Eva começou");
-  await assert.rejects(eva.familia(`jogarDesafio("${codigo}")`), /já jogou/);
   // outro aparelho da Eva: não começa de novo (veria os dados num e jogaria no outro)
   const eva2 = celular(banco, "uidEva", "Eva");
   comId(banco, eva2, "jeva");
   await assert.rejects(eva2.familia(`jogarDesafio("${codigo}")`), /já começou esse desafio em outro aparelho/);
+  // mas o aparelho que começou e parou antes de a tabela abrir (fechou o app) segue
+  eva2.rodar(`localStorage.setItem("yam-desafios", JSON.stringify({ "${codigo}": { comecando: true } }))`);
+  assert.equal(await eva2.familia(`jogarDesafio("${codigo}")`), true);
+  assert.equal(eva2.rodar("desafioDaTabela().codigo"), codigo);
 
-  // os resultados e o placar
+  // os resultados e o placar (o de quem jogou primeiro só aparece depois de terminar)
   await ana.familia(`resultadoDoDesafio("${codigo}", 812)`);
+  await eva.familia(`lerResultadosDoDesafio("${codigo}")`);
+  assert.equal(eva.familia(`textoDoDesafio("${codigo}")`), "Ana já jogou", "Eva ainda joga: sem o total da Ana");
   await eva.familia(`resultadoDoDesafio("${codigo}", 760)`);
+  eva.rodar("marcarDesafioDaTabela(null)"); // (a partida dela acabou)
+  await assert.rejects(eva.familia(`jogarDesafio("${codigo}")`), /já jogou/);
   assert.equal(banco.ler(`desafios/${codigo}/resultados/jana/total`), 812);
   assert.equal(banco.ler(`desafios/${codigo}/resultados/jeva/total`), 760);
   await ana.familia(`lerResultadosDoDesafio("${codigo}")`);
@@ -865,7 +959,9 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   assert.deepEqual(largado.podio.naoTerminaram.map(j => [j.nome, !!j.desistiu]), [["Ana", true]]);
   assert.equal(ana.rodar("textoDoDesafioNoHistorico(historico[0])"), "Desafio com Eva · você desistiu");
   assert.equal(ana.rodar("desafioLargado(historico[0])"), true, "não dá para continuar");
-  assert.equal(JSON.parse(ana.rodar("JSON.stringify(confrontos(historico))")).length, 1, "desistência não conta no placar");
+  const contraEvaDepois = JSON.parse(ana.rodar("JSON.stringify(confrontos(historico))"));
+  assert.deepEqual(contraEvaDepois.map(c => [c.nome, c.partidas, c.vitorias, c.derrotas, c.desistencias]), [["Eva", 2, 1, 1, 1]],
+    "a desistência conta como derrota");
 
   // desafio apagado do banco: some da lista dos dois aparelhos
   banco.arvore.desafios[codigo] = undefined;
@@ -991,6 +1087,19 @@ test("app: desafio novo (dados: 2) — na mesma situação, as mesmas faces; seg
   assert.equal(ana.rodar("faceNova(4)"), ana.rodar("faceDoDesafioSegurando(777, 0, 2, 4, mesa.valores, mesa.segurados)"));
   ana.rodar(`marcarDesafioDaTabela({ codigo: "abcdefgh", semente: 777, contra: ["Eva"] })`);
   assert.equal(ana.rodar("faceNova(4)"), ana.rodar("faceDoDesafio(777, 0, 2, 4)"), "desafio de antes: do jeito de antes");
+});
+
+test("app: desafio — quem começou e deixou passar o prazo sem terminar, desistiu", () => {
+  const ana = celular(new Banco(), "uidAna", "Ana");
+  comId(new Banco(), ana, "jana");
+  const podio = em => JSON.parse(ana.familia(`JSON.stringify(montarPodioDoDesafio({ de: "jana", nome: "Ana", para: { jeva: true, jbia: true },
+    em: ${em}, comecou: { jeva: 1 }, resultados: {} }, { valores: {} }, "abcdefgh").podio.naoTerminaram.filter(j => !j.eu))`));
+  assert.deepEqual(podio("Date.now()").map(j => [j.id, !!j.desistiu, !!j.falta]), [["jeva", false, true], ["jbia", false, true]], "no prazo: ainda podem jogar");
+  assert.deepEqual(podio("Date.now() - 31 * 864e5").map(j => [j.id, !!j.desistiu, !!j.falta]), [["jeva", true, false], ["jbia", false, true]],
+    "passou o prazo: quem começou desistiu; quem nem começou, não jogou");
+  const fechado = em => ana.familia(`montarPodioDoDesafio({ de: "jana", nome: "Ana", para: { jeva: true }, em: ${em}, resultados: {} }, { valores: {} }, "abcdefgh").fechado`);
+  assert.equal(fechado("Date.now()"), false, "Eva ainda pode jogar");
+  assert.equal(fechado("Date.now() - 31 * 864e5"), true, "o prazo acabou: fecha (e entra no ranking)");
 });
 
 test("app: a dica marca a quadra no Seco, segura a quadra para buscar o YAM e marca o YAM", () => {

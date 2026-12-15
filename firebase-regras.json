@@ -212,6 +212,16 @@
             ".write": "auth != null && (!data.exists() || data.val() === auth.uid || root.child('usuarios').child($chave).child('dono').val() === auth.uid) && (!newData.exists() || (newData.val() === auth.uid && root.child('usuarios').child($chave).child('dono').val() === auth.uid))"
           }
         },
+        "desistiram": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists() && root.child('partidas').child($codigo).child('jogadores').child($uid).child('nome').isString()",
+            ".validate": "newData.hasChildren(['nome', 'em'])",
+            "nome": { ".validate": "newData.val() === root.child('partidas').child($codigo).child('jogadores').child($uid).child('nome').val()" },
+            "id": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "em": { ".validate": "newData.val() === now" },
+            "$outro": { ".validate": false }
+          }
+        },
         "jogadores": {
           "$uid": {
             ".write": "auth != null && auth.uid === $uid",

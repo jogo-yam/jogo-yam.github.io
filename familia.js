@@ -182,10 +182,12 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
   const base = minhasCasas > 0 ? Math.max(0, rodadaAgora - minhasCasas - meusPulos - 1)
     : atraso && atraso.agora ? 0 : rodadaAgora;
   const jaEstava = snap.child(`jogadores/${user.uid}/entrouEm`).exists();
+  if (snap.child(`desistiram/${user.uid}`).exists()) throw new Error("Você desistiu desta partida: não dá para voltar a ela.");
   // assumindo o lugar do outro aparelho: mesma ordem na vez e a mesma rodada
   const antigo = assumido ? snap.child(`jogadores/${assumido}`).val() : null;
   if (antigo && dispensadosDe(sala)[assumido]) {
     esquecerSala(codigo);
+    desistiuDaSala(codigo, adversariosNaSala(sala, assumido));
     throw new Error("A partida dessa sala continuou sem você.");
   }
   if (antigo && antigo.terminou) throw new Error("Você já terminou esta partida no outro aparelho.");
@@ -194,6 +196,7 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
   const voltouDaPausa = (jaEstava && snap.child(`jogadores/${user.uid}/fora`).val() === true) || !!(antigo && antigo.fora === true);
   if (jaEstava && dispensadosDe(sala)[user.uid]) {
     esquecerSala(codigo);
+    desistiuDaSala(codigo, adversariosNaSala(sala, user.uid));
     throw new Error("A partida dessa sala continuou sem você.");
   }
 
@@ -219,6 +222,8 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
   // a tabela é desta sala (se sair, dá para voltar e terminar enquanto ela não fechar)
   const prazo = typeof sala.criadaEm === "number" ? sala.criadaEm + PRAZO_DA_SALA : null;
   marcarSalaDaTabela(codigo, { modo: modoDaSalaAgora, soDados: !!soDadosAgora, ...(prazo ? { prazo } : {}) });
+  // os dados: a vez pela metade desta sala continua; de outra tabela, não entram
+  dadosAoEntrarNaSala([snap.child(`jogadores/${user.uid}/dadosDaVez`).val(), antigo && antigo.dadosDaVez]);
   ultimoEnvio = "";
   podioMostrado = false;
   reiniciarVez();
@@ -398,6 +403,7 @@ async function voltarParaSala(codigo) {
   const uid = minhaUid();
   if (sala && uid && sala.jogadores && sala.jogadores[uid] && dispensadosDe(sala)[uid]) {
     esquecerSala(codigo);
+    desistiuDaSala(codigo, adversariosNaSala(sala, uid));
     ultimoAviso = Date.now();
     mostrarLegenda(["A partida continuou sem você", "Termine a sua tabela aqui, sozinho."]);
     return;
@@ -1048,6 +1054,7 @@ function escutar() {
       mostrarLegenda(["Partida continuada em outro aparelho", "Você assumiu o seu lugar na sala por outro aparelho. Por aqui, a tabela fica como estava."]);
       return;
     }
+    if (eu && eu.terminou === true && typeof eu.atualizadoEm === "number") anotarQuandoTerminou(eu.atualizadoEm);
     if (!partida || !partida.jogadores || !partida.jogadores[uid]) {
       // a partida sumiu ou este jogador saiu em outro lugar
       pararDeMarcarAberto();
@@ -2425,9 +2432,13 @@ async function sairPerguntando({ paraOutra = false } = {}) {
       sim: "Pausar", nao: "Cancelar", outro: "Desistir da partida"
     });
     if (resposta === "outro") {
-      if (!await confirmar("Desistir da partida?", "Você sai do resultado e não volta mais a esta partida.", "Desistir", true)) return false;
+      if (!await confirmar("Desistir da partida?", "Você sai do resultado e não volta mais a esta partida. No \"você contra cada um\", conta como derrota.", "Desistir", true)) return false;
+      const codigo = sessao.codigo;
+      const contra = adversariosNaSala(partida, minhaUid());
+      await marcarDesistencia();
       await sair();
       marcarSalaDaTabela(null);
+      desistiuDaSala(codigo, contra);
     } else if (resposta === true) {
       await pausar();
     } else return false;
@@ -2439,6 +2450,25 @@ async function sairPerguntando({ paraOutra = false } = {}) {
     marcarSalaDaTabela(null); // a tabela deixa de ser da sala (fica sua, como sozinho)
   }
   return true;
+}
+
+// Quem estava na partida comigo (sem quem foi dispensado): contra eles, a desistência conta como derrota.
+function adversariosNaSala(p, uid) {
+  const dispensados = dispensadosDe(p);
+  return jogadoresDe(p).filter(j => j.uid !== uid && !dispensados[j.uid])
+    .map(j => ({ nome: j.nome, ...(typeof j.id === "string" && j.id ? { id: j.id } : {}) }));
+}
+
+// A sala guarda quem desistiu (desistiram/<uid>): no pódio, a pessoa aparece
+// como "desistiu" e quem terminou ganha dela no "você contra cada um".
+async function marcarDesistencia() {
+  const uid = minhaUid();
+  const eu = partida && partida.jogadores && partida.jogadores[uid];
+  if (!sessao || !eu || typeof eu.nome !== "string") return;
+  try {
+    await comLimite(set(ref(db, `partidas/${sessao.codigo}/desistiram/${uid}`),
+      { nome: eu.nome, ...(typeof eu.id === "string" && eu.id ? { id: eu.id } : {}), em: serverTimestamp() }), 8000);
+  } catch { /* regras antigas ou sem conexão: sai mesmo assim */ }
 }
 
 async function confirmarSair() {
@@ -2634,6 +2664,10 @@ function mostrarPodio() {
   const terminaram = jogadores.filter(j => j.terminou && typeof j.total === "number")
     .sort((a, b) => b.total - a.total);
   const naoTerminaram = jogadores.filter(j => !(j.terminou && typeof j.total === "number"));
+  // quem desistiu (saiu da sala) ou foi dispensado (pausou e não voltou): "desistiu"
+  const dispensados = dispensadosDe(partida);
+  const desistentes = Object.entries(partida.desistiram || {})
+    .filter(([u, d]) => d && typeof d.nome === "string" && d.nome && !(partida.jogadores || {})[u]);
 
   // empate fica na mesma posição (1º, 1º, 3º...)
   const posicao = j => 1 + terminaram.filter(o => o.total > j.total).length;
@@ -2648,8 +2682,11 @@ function mostrarPodio() {
       ...(mesaValida(j.corMesa) ? { corMesa: j.corMesa } : {}),
       ...(j.valores && typeof j.valores === "object" ? { valores: j.valores } : {})
     })),
-    naoTerminaram: naoTerminaram.map(j => ({ nome: j.nome, ...euSou(j), ...(typeof j.id === "string" ? { id: j.id } : {}),
-      ...(mesaValida(j.corMesa) ? { corMesa: j.corMesa } : {}) }))
+    naoTerminaram: [
+      ...naoTerminaram.map(j => ({ nome: j.nome, ...euSou(j), ...(typeof j.id === "string" ? { id: j.id } : {}),
+        ...(mesaValida(j.corMesa) ? { corMesa: j.corMesa } : {}), ...(dispensados[j.uid] ? { desistiu: true } : {}) })),
+      ...desistentes.map(([u, d]) => ({ nome: d.nome, ...euSou({ uid: u }), ...(typeof d.id === "string" && d.id ? { id: d.id } : {}), desistiu: true }))
+    ]
   };
 
   // tocar no nome abre a tabela daquela pessoa
@@ -3143,12 +3180,17 @@ function sugerirAvisos() {
 // Na sua vez, os dados vão para a sala (os outros veem rolando).
 // Ao rolar, vai já o resultado (sorteado no começo): os outros veem a rolagem
 // junto com quem rolou, não só depois que os dados param.
+// E, com ou sem vez, a sala guarda os dados da vez de cada um (dadosDaVez, com
+// as casas marcadas): voltando à sala (de outro aparelho, ou depois de trocar
+// de partida), a vez continua com os mesmos dados, sem rolar de novo.
 function mesaMudou(valores = mesa.valores) {
   atualizarPulsoDaVez(); // rolou: o botão dos dados para de pulsar
-  if (!comVez() || daVez() !== minhaUid() || esperandoPassar()) return;
-  update(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}`), {
-    mesa: { valores: [...valores], segurados: [...mesa.segurados], jogada: mesa.jogada }
-  }).catch(() => {});
+  const uid = minhaUid();
+  if (!sessao || !uid || !partida || !partida.jogadores || !partida.jogadores[uid]) return;
+  const dados = { valores: [...valores], segurados: [...mesa.segurados], jogada: mesa.jogada };
+  const mudar = { dadosDaVez: { ...dados, casas: Number.isInteger(mesa.casas) ? mesa.casas : casasMarcadas() } };
+  if (comVez() && daVez() === uid && !esperandoPassar()) mudar.mesa = dados;
+  update(ref(db, `partidas/${sessao.codigo}/jogadores/${uid}`), mudar).catch(() => {});
 }
 
 async function pularVez(uid, jaConfirmou = false) {
@@ -3900,19 +3942,31 @@ async function comecarDesafioRecebido(codigo) {
     throw new Error("Esse desafio não existe mais.");
   }
   const local = meusDesafios()[codigo];
+  // começou neste aparelho e ele está na tabela: só volta para ela
+  const naTabela = desafioDaTabela();
+  if (naTabela && naTabela.codigo === codigo) {
+    await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
+    mostrarTela("tela-jogo");
+    return true;
+  }
   if ((d.resultados && d.resultados[u.id]) || (local && local.jogado)) {
     await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
     throw new Error("Você já jogou esse desafio.");
   }
-  if (d.comecou && d.comecou[u.id]) {
+  // começou neste aparelho, mas parou antes de a tabela abrir (sem ver dado nenhum): pode seguir
+  const recomecando = !!(local && local.comecando);
+  if (d.comecou && d.comecou[u.id] && !recomecando) {
     await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
     throw new Error(JA_COMECOU);
   }
   const nomeDe = nomesDosAmigos[d.de] || d.nome || "";
   if (!await prepararParaDesafio()) return false;
-  await marcarQueComecou(codigo, u.id);
   guardarDesafio(codigo, { semente: d.semente, deId: d.de, nomeDe, contra: [{ id: d.de, nome: nomeDe }], meu: false,
-    em: typeof d.em === "number" ? d.em : Date.now() });
+    em: typeof d.em === "number" ? d.em : Date.now(), comecando: true });
+  if (!recomecando) {
+    try { await marcarQueComecou(codigo, u.id); }
+    catch (e) { guardarDesafio(codigo, { comecando: false }); throw e; }
+  }
   iniciarDesafio({ codigo, semente: d.semente, contra: [nomeDe], dados: d.dados === 2 ? 2 : undefined });
   guardarDesafio(codigo, { jogado: true });
   delete desafiosRecebidosAgora[codigo];
@@ -3959,6 +4013,10 @@ async function enviarResultadosDosDesafios() {
         await comLimite(set(caminho, r), 8000);
       }
       guardarDesafio(codigo, { enviado: true });
+      // a hora (do servidor) em que terminou: vale para o mês do ranking
+      if (!d.resultado.desistiu) {
+        lerDoBanco(`desafios/${codigo}/resultados/${u.id}/em`).then(s => anotarQuandoTerminou(s.val(), codigo)).catch(() => {});
+      }
     } catch (e) {
       // já tinha resultado (outro aparelho) ou o desafio acabou: não insiste
       if (e && /permission/i.test(String(e.code || e.message))) guardarDesafio(codigo, { enviado: true });
@@ -4003,7 +4061,7 @@ function textoDoDesafio(codigo) {
   const [eu, ...outros] = placarDoDesafio(codigo);
   if (!eu) return "";
   const partes = outros.map(o => o.total === null ? `${o.nome} ainda não jogou`
-    : eu.total === null ? `${o.nome} fez ${o.total}`
+    : eu.total === null ? `${o.nome} já jogou` // (o resultado só aparece depois que você termina)
     : `${eu.total} × ${o.total} ${o.nome}${o.desistiu ? " (desistiu)" : ""}`);
   return partes.join(" · ");
 }
@@ -4102,6 +4160,8 @@ function montarPodioDoDesafio(d, partida, codigo) {
   const porId = (nomesAtuais && nomesAtuais.porId) || {};
   const ids = [d.de, ...Object.keys(d.para || {})].filter((id, i, l) => typeof id === "string" && l.indexOf(id) === i);
   const terminaram = [], naoTerminaram = [];
+  // começou e deixou passar o prazo sem terminar: desistiu
+  const largou = id => !!(d.comecou && d.comecou[id]) && typeof d.em === "number" && Date.now() - d.em > PRAZO_DESAFIO;
   const tabelaBoa = v => (v && typeof v === "object" && partidaEstaCompleta(v) && tabelaValida(v) ? v : null);
   for (const id of ids) {
     const r = resultados[id] && typeof resultados[id] === "object" ? resultados[id] : null;
@@ -4117,7 +4177,7 @@ function montarPodioDoDesafio(d, partida, codigo) {
     if (r && !r.desistiu && typeof r.total === "number") {
       terminaram.push({ nome, total: valores ? calcularTotais(valores).geral : r.total, id, ...(valores ? { valores } : {}) });
     } else {
-      naoTerminaram.push({ nome, id, ...(r ? { desistiu: true } : { falta: true }) });
+      naoTerminaram.push({ nome, id, ...(r || largou(id) ? { desistiu: true } : { falta: true }) });
     }
   }
   terminaram.sort((a, b) => b.total - a.total);
@@ -4127,7 +4187,8 @@ function montarPodioDoDesafio(d, partida, codigo) {
     podio: { titulo: tituloDoPodio(terminaram.filter(j => j.posicao === 1).map(j => j.nome)), terminaram, naoTerminaram },
     posicao: euNoPodio ? euNoPodio.posicao : null,
     jogadores: ids.length,
-    fechado: !naoTerminaram.some(j => j.falta)
+    // todos jogaram (ou desistiram), ou o prazo acabou: ninguém mais joga
+    fechado: !naoTerminaram.some(j => j.falta) || (typeof d.em === "number" && Date.now() - d.em > PRAZO_DESAFIO)
   };
 }
 
