@@ -558,6 +558,7 @@ test("sala simulada: o resumo da barra e o aviso da vez saindo junto com a jogad
   const banco = new Banco();
   const { codigo, ana, bia, caio } = await salaComTres(banco);
   assert.equal(ana.familia("textoDoStatus()"), "3 jogadores · um de cada vez", "sem \"0 terminaram\"");
+  ana.rodar('jogadas.push({ key: "0-0", antes: "" })'); // como o app faz ao marcar (o resumo vem daqui)
   ana.marcar("0-0", 3);
   await assentar();
   const pedido = ana.enviados.find(e => e.url.endsWith("/vez"));
@@ -566,10 +567,13 @@ test("sala simulada: o resumo da barra e o aviso da vez saindo junto com a jogad
   assert.equal(pedido.corpo.codigo, codigo);
   assert.equal(pedido.corpo.texto, "Toque para jogar.", "a notificação não conta o que a Ana marcou");
   assert.equal(vezEm(bia), "uidBia");
-  // ninguém vê na tela o que a Ana marcou
-  for (const cel of [bia, caio]) {
-    assert.ok(!cel.legendas.some(l => /marcou|riscou/.test(l.join(" "))), `${cel.nome}: ${JSON.stringify(cel.legendas)}`);
-  }
+  // na tela, os outros veem o que a Ana marcou: no aviso e na linha embaixo de "Vez de…"
+  const ultimaNaBarra = cel => cel.rodar('document.getElementById("vez-ultima").textContent');
+  assert.ok(bia.legendas.some(l => l[0] === "Ana marcou 3 no 1 na descida (↓)" && l[1] === "Agora é a sua vez!"), JSON.stringify(bia.legendas));
+  assert.ok(caio.legendas.some(l => l[0] === "Ana marcou 3 no 1 na descida (↓)" && l[1] === "Agora é a vez de Bia."), JSON.stringify(caio.legendas));
+  assert.equal(ultimaNaBarra(bia), "Ana marcou 3 no 1 na descida (↓)");
+  assert.equal(ultimaNaBarra(ana), "Você marcou 3 no 1 na descida (↓)");
+  assert.ok(!ana.legendas.some(l => /marcou/.test(l[0])), "a própria Ana não recebe o aviso");
 });
 
 test("sala simulada: partida em pausa de antes (sem os nomes) busca com quem era na sala", async () => {
@@ -1115,7 +1119,7 @@ test("app: a dica marca a quadra no Seco, segura a quadra para buscar o YAM e ma
   const d1 = ana.rodar("calcularDica()");
   assert.equal(d1.tipo, "rolar");
   assert.deepEqual([...d1.seguro], [6, 6, 6, 6]);
-  assert.equal(ana.rodar("textoDaDica(calcularDica())"), "Segure 6 6 6 6 e role o outro, buscando o YAM.");
+  assert.equal(ana.rodar("textoDaDica(calcularDica())"), "Segure 6 6 6 6 e role o outro, buscando o YAM (6).");
   ana.rodar("dicaAgora = calcularDica(); aplicarDica()");
   assert.deepEqual(JSON.parse(ana.rodar("JSON.stringify(mesa.segurados)")), [true, true, false, true, true]);
   // YAM na 3ª jogada: marcar no YAM

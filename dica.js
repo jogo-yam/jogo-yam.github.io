@@ -174,7 +174,7 @@
   }
 
   // O que fazer com esta mão (faces) nesta jogada (1 a 3).
-  // { tipo: "rolar", seguro: [faces], alvo: linha da tabela | null } ou { tipo: "marcar", col, linha, valor }
+  // { tipo: "rolar", seguro: [faces], alvo: linha da tabela | null, sequencia } ou { tipo: "marcar", col, linha, valor }
   // (folga: só manda rolar se a média ganhar de marcar agora por mais que isso)
   function decidir(plano, faces, jogada, comAlvo = false, folga = 0) {
     const h = INDICE.get([...faces].sort((a, b) => a - b).join(""));
@@ -183,7 +183,11 @@
       const [b, k] = plano.segurando(jogada === 1 ? plano.e2 : plano.e1, h);
       if (b > agora + folga + 1e-9) {
         const d = { tipo: "rolar", seguro: SEGUROS[k], alvo: null };
-        if (comAlvo) d.alvo = alvoDe(plano, k, h);
+        if (comAlvo) {
+          const a = alvoDe(plano, k, h);
+          d.alvo = a ? a.linha : null;
+          d.sequencia = !!(a && a.sequencia);
+        }
         return d;
       }
     }
@@ -200,18 +204,24 @@
     return { col: c, linha: LINHA_DA_TABELA[ci - c * N], valor: primeira ? plano.melhor1Valor[h] : plano.melhorValor[h] };
   }
 
-  // O que a próxima rolagem mais traz de melhor (para dizer "buscando a Quadra").
+  // O que a próxima rolagem mais traz de melhor (para dizer "buscando a Quadra"):
+  // a linha de onde vem a maior parte do ganho de rolar (a chance de cada jeito
+  // de os dados caírem vezes quanto a melhor marcação fica melhor que a de
+  // agora). Contando só a chance, 2 3 4 5 na mão dava "buscando o 2" (empate com
+  // a Sequência, e o 2 vem antes). { linha, sequencia } ou null; sequencia: as
+  // duas Sequências servem (com 2 3 4 5, tanto o 1 quanto o 6).
+  const S_MENOR = 8, S_MAIOR = 9;
   function alvoDe(plano, k, h) {
-    const chances = new Float64Array(N);
+    const ganho = new Float64Array(N), agora = plano.melhor[h];
     for (let o = INICIO[k]; o < INICIO[k + 1]; o++) {
-      const m = SAI_MAO[o], ci = plano.melhorCasa[m], v = plano.melhorValor[m];
-      if (v <= 0) continue;
-      const i = ci % N, ja = VALOR[h * N + i];
-      if (ja < 0 || v > ja) chances[i] += SAI_CHANCE[o];
+      const m = SAI_MAO[o], aMais = plano.melhor[m] - agora;
+      if (aMais > 1e-9 && plano.melhorValor[m] > 0) ganho[plano.melhorCasa[m] % N] += SAI_CHANCE[o] * aMais;
     }
     let bi = -1;
-    for (let i = 0; i < N; i++) if (chances[i] > 0 && (bi < 0 || chances[i] > chances[bi])) bi = i;
-    return bi < 0 ? null : LINHA_DA_TABELA[bi];
+    for (let i = 0; i < N; i++) if (ganho[i] > 1e-9 && (bi < 0 || ganho[i] > ganho[bi])) bi = i;
+    if (bi < 0) return null;
+    const outra = bi === S_MENOR ? S_MAIOR : bi === S_MAIOR ? S_MENOR : -1;
+    return { linha: LINHA_DA_TABELA[bi], sequencia: outra >= 0 && ganho[outra] > 1e-9 };
   }
 
   // ---------- a nota pela heurística (quanto cada casa costuma render) ----------

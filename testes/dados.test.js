@@ -207,3 +207,31 @@ test("abrir os dados não rola sozinho; depois da 3ª jogada, a janela fica aber
   assert.equal(mesa().jogada, 3);
   assert.equal(rodar("__marcou"), 0, "3ª jogada: não vai sozinho para o Onde marcar");
 });
+
+test("a dica de rolar diz o que busca de um jeito claro (não \"buscando o 2\" com 2 3 4 5 na mão)", () => {
+  const { rodar } = carregarApp();
+  const dica = (faces, valores = {}) => {
+    rodar(`state = ${JSON.stringify(valores)}; mesa.valores = ${JSON.stringify(faces)}; mesa.jogada = 1; mesa.segurados = [false, false, false, false, false]`);
+    return rodar("textoDaDica(calcularDica())");
+  };
+  assert.equal(dica([5, 3, 4, 4, 2]), "Segure 2 3 4 5 e role o outro, buscando uma Sequência (1 ou 6).");
+  assert.equal(dica([5, 3, 4, 4, 2], { "3-3": "12", "5-2": "18", "2-3": "9" }), "Segure 2 3 4 5 e role o outro, buscando uma Sequência (1 ou 6).");
+  assert.equal(dica([1, 2, 3, 4, 6]), "Segure 1 2 3 4 e role o outro, buscando a Sequência menor (5).");
+  assert.equal(dica([3, 3, 5, 5, 1]), "Segure 1 e role os outros 4, para a linha do 1.", "o número é a linha, não um dado a buscar");
+  // com as duas Sequências já marcadas em todas as colunas, a Sequência some da dica
+  const semSequencias = {};
+  for (let c = 0; c < 4; c++) { semSequencias[`11-${c}`] = "50"; semSequencias[`12-${c}`] = "60"; }
+  assert.doesNotMatch(dica([5, 3, 4, 4, 2], semSequencias), /Sequência/);
+});
+
+test("o olho do TOTAL GERAL esconde o total e lembra da escolha", () => {
+  const { rodar, armazenado } = carregarApp();
+  assert.equal(rodar("totalEstaOculto"), false, "começa à vista");
+  rodar("alternarTotalOculto()");
+  assert.equal(rodar("totalEstaOculto"), true);
+  assert.equal(armazenado.get("yam-total-oculto"), "1", "fica guardado");
+  const deNovo = carregarApp({ armazenado: { "yam-total-oculto": "1" } });
+  assert.equal(deNovo.rodar("totalEstaOculto"), true, "abrindo o app de novo, continua escondido");
+  rodar("alternarTotalOculto()");
+  assert.equal(armazenado.get("yam-total-oculto"), "0");
+});

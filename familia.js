@@ -3349,8 +3349,8 @@ function guardarPulosVistos(codigo, n) {
   } catch { /* sem guardar: só não avisa ao voltar */ }
 }
 
-// Avisos: "Sua vez!", quem entrou atrasado e a vez pulada. (O que cada um
-// marcou não aparece: cada um olha a própria tabela.)
+// Avisos: o que quem jogou marcou, "Sua vez!", quem entrou atrasado e a vez pulada.
+// (A notificação de quem joga em seguida continua só "Toque para jogar.")
 function avisarDaVez() {
   if (!comVez()) return;
   const uid = minhaUid();
@@ -3367,6 +3367,11 @@ function avisarDaVez() {
       mostrarLegenda([`${j.nome} entrou na partida`, j.atraso.agora
         ? (r === 1 ? "Vai jogar agora a rodada que perdeu. Depois, a vez segue." : `Vai jogar agora as ${r} rodadas que perdeu. Depois, a vez segue.`)
         : (r === 1 ? "Começa na rodada de agora e joga a que perdeu no final." : `Começa na rodada de agora e joga as ${r} que perdeu no final.`)]);
+    }
+    if (jogadasVistas && j.uid !== uid && j.ultima && j.ultima.key && n > (jogadasVistas[j.uid] || 0)) {
+      ultimoAviso = Date.now();
+      mostrarLegenda([textoDaJogada(j.nome, j.ultima.key, j.ultima.valor),
+        vez === uid ? "Agora é a sua vez!" : `Agora é a vez de ${nomeDe(vez)}.`]);
     }
   }
   jogadasVistas = vistas;
@@ -3400,7 +3405,7 @@ function avisarDaVez() {
   vezAnterior = vez;
 }
 
-// Faixa acima da tabela: de quem é a vez e os dados dela.
+// Faixa acima da tabela: de quem é a vez, os dados dela e a última jogada.
 function atualizarBarraVez() {
   atualizarBotaoDesfazer(); // o Desfazer depende de a vez ter passado ou não
   const barra = $("barra-vez");
@@ -3458,6 +3463,13 @@ function atualizarBarraVez() {
       acao.onclick = () => pularVez(vez);
     }
   }
+
+  // a jogada mais recente da sala
+  const ultima = jogadoresDe(partida).filter(j => j.ultima && j.ultima.key)
+    .sort((a, b) => (b.ultima.em || 0) - (a.ultima.em || 0))[0];
+  $("vez-ultima").textContent = ultima
+    ? textoDaJogada(ultima.uid === uid ? "Você" : ultima.nome, ultima.ultima.key, ultima.ultima.valor)
+    : (vez === uid ? "Você começa." : "Ninguém jogou ainda.");
 }
 
 // Os dados de quem está jogando rolam aqui também: mesmo som da sua rolagem, e

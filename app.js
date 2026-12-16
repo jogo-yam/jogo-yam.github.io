@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 176;
+const VERSAO = 177;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -668,8 +668,10 @@ function atualizarTotais(tbody, totalCell, valores) {
     if (td.textContent !== texto) mudaram.push(td);
     td.textContent = texto;
   }
-  if (totalCell.textContent !== String(geral)) mudaram.push(totalCell);
-  totalCell.textContent = geral;
+  // o TOTAL GERAL do jogo tem o olho e o "•••": o número fica num pedaço só dele
+  const numero = totalCell.querySelector(".total-numero") || totalCell;
+  if (numero.textContent !== String(geral)) mudaram.push(totalCell);
+  numero.textContent = geral;
   if (tbody === body) totaisQueMudaram = mudaram;
   marcarRiscados(tbody, valores);
   mostrarFaltaBonus(tbody, valores);
@@ -724,6 +726,32 @@ function mostrarFaltaBonus(tbody, valores) {
 const body = document.getElementById("tableBody");
 const totalGeral = document.getElementById("total-geral-final");
 
+// ---------- ocultar o total ----------
+// O olho no canto do TOTAL GERAL esconde o total (fica "•••"), para quem não
+// quer ver (nem mostrar) quanto já fez. A escolha fica guardada no aparelho.
+const CHAVE_TOTAL_OCULTO = "yam-total-oculto";
+let totalEstaOculto = (() => {
+  try { return localStorage.getItem(CHAVE_TOTAL_OCULTO) === "1"; } catch { return false; }
+})();
+
+function mostrarTotalOculto() {
+  if (!totalGeral) return;
+  totalGeral.classList.toggle("total-oculto", totalEstaOculto);
+  const botao = document.getElementById("ocultar-total");
+  if (!botao) return;
+  botao.setAttribute("aria-pressed", String(totalEstaOculto));
+  botao.setAttribute("aria-label", totalEstaOculto ? "Mostrar o total" : "Ocultar o total");
+  const uso = botao.querySelector("use");
+  if (uso) uso.setAttribute("href", totalEstaOculto ? "#i-olho-off" : "#i-olho");
+}
+
+function alternarTotalOculto() {
+  totalEstaOculto = !totalEstaOculto;
+  try { localStorage.setItem(CHAVE_TOTAL_OCULTO, totalEstaOculto ? "1" : "0"); } catch {}
+  mostrarTotalOculto();
+  mostrarRodadas(); // o que o leitor de tela fala
+}
+
 function buildTable() {
   if (typeof sairDoModoMarcar === "function") sairDoModoMarcar();
   montarTabela(body, state, true);
@@ -763,8 +791,9 @@ function mostrarRodadas() {
     delete totalGeral.dataset.rodadasCima;
     delete totalGeral.dataset.rodadas;
   }
+  const numero = totalGeral.querySelector(".total-numero") || totalGeral;
   totalGeral.setAttribute("aria-label",
-    `Total geral: ${totalGeral.textContent}${texto ? `, ${texto.join(" ")}` : ""}`);
+    `Total geral: ${totalEstaOculto ? "oculto" : numero.textContent}${texto ? `, ${texto.join(" ")}` : ""}`);
 }
 
 // Toda a tabela tem só valores possíveis? (usado antes de avisar a sala)
@@ -4452,8 +4481,8 @@ function calcularDica() {
 function textoDaDica(d) {
   if (!d) return "";
   if (d.tipo === "rolar") {
-    const alvo = d.alvo === null ? "" : `, buscando ${d.alvo <= 5 ? `o ${d.alvo + 1}` : ALVO_DA_LINHA[d.alvo]}`;
     const resto = 5 - d.seguro.length;
+    const alvo = d.alvo === null || d.alvo === undefined ? "" : `, ${textoDoAlvo(d, resto)}`;
     return d.seguro.length
       ? `Segure ${d.seguro.join(" ")} e role ${resto === 1 ? "o outro" : `os outros ${resto}`}${alvo}.`
       : `Role os 5 de novo${alvo}.`;
@@ -4462,6 +4491,20 @@ function textoDaDica(d) {
   if (d.valor === 0) return `Risque o ${casa} na ${NOMES_COLUNAS[d.col]}: é o que menos perde agora.`;
   const garante = d.linha <= 5 && riscoParaOBonus(d.linha, d.col, d.valor).nivel === -1;
   return `Marque ${d.valor} no ${casa} na ${NOMES_COLUNAS[d.col]}${garante ? ": garante o bônus" : mesa.jogada < 3 ? ", sem rolar de novo" : ""}.`;
+}
+
+// O fim da dica de rolar: "para a linha do 5" (não "buscando o 5", que parecia
+// pedir um dado 5), "buscando a Quadra" e, rolando um dado só, os números que
+// servem: "buscando uma Sequência (1 ou 6)".
+function textoDoAlvo(d, resto) {
+  if (d.alvo <= 5) return `para a linha do ${d.alvo + 1}`;
+  const linhas = d.sequencia ? [11, 12] : [d.alvo];
+  const nome = d.sequencia ? "uma Sequência" : ALVO_DA_LINHA[d.alvo];
+  if (resto !== 1 || d.alvo === 13 || d.alvo === 14) return `buscando ${nome}`;
+  const servem = [1, 2, 3, 4, 5, 6].filter(f => linhas.some(l => valorDaJogada(l, [...d.seguro, f]) !== null));
+  if (!servem.length || servem.length === 6) return `buscando ${nome}`;
+  const lista = servem.length === 1 ? String(servem[0]) : `${servem.slice(0, -1).join(", ")} ou ${servem[servem.length - 1]}`;
+  return `buscando ${nome} (${lista})`;
 }
 
 let dicaAgora = null;
@@ -5109,6 +5152,7 @@ if (navigator.storage && navigator.storage.persist) {
   navigator.storage.persist().catch(() => {});
 }
 
+mostrarTotalOculto();
 buildTable();
 
 // ---------- versão nova ----------
@@ -5825,6 +5869,14 @@ function ultimaJogadaFeita() {
 }
 
 // "Maria marcou 18 no 6 na descida (↓)" / "Maria riscou o F na coluna D"
+function textoDaJogada(nome, key, valor) {
+  const [linha, col] = key.split("-").map(Number);
+  const casa = linha <= 5 ? String(linha + 1) : siglaDaCasa(linha);
+  return Number(valor) === 0
+    ? `${nome} riscou o ${casa} na ${NOMES_COLUNAS[col]}`
+    : `${nome} marcou ${valor} no ${casa} na ${NOMES_COLUNAS[col]}`;
+}
+
 // Anti-trapaça na sala: com "só os dados do app" ninguém digita pontos; e uma
 // casa já marcada não muda (errou agora? Desfazer, só a última jogada).
 function podeDigitarNaCasa(valorAtual) {
