@@ -3,6 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { Banco, celular, assentar } = require("./sala-simulada.js");
+const { telaMinima } = require("./tela-minima.js");
 
 // Ana cria (com vez), Bia e Caio entram, Ana começa.
 async function salaComTres(banco) {
@@ -571,8 +572,8 @@ test("sala simulada: o resumo da barra e o aviso da vez saindo junto com a jogad
   const ultimaNaBarra = cel => cel.rodar('document.getElementById("vez-ultima").textContent');
   assert.ok(bia.legendas.some(l => l[0] === "Ana marcou 3 no 1 na descida (↓)" && l[1] === "Agora é a sua vez!"), JSON.stringify(bia.legendas));
   assert.ok(caio.legendas.some(l => l[0] === "Ana marcou 3 no 1 na descida (↓)" && l[1] === "Agora é a vez de Bia."), JSON.stringify(caio.legendas));
-  assert.equal(ultimaNaBarra(bia), "Ana marcou 3 no 1 na descida (↓)");
-  assert.equal(ultimaNaBarra(ana), "Você marcou 3 no 1 na descida (↓)");
+  assert.equal(ultimaNaBarra(bia), "Ana marcou 3 no 1 na ↓", "na barra, curto, para caber numa linha");
+  assert.equal(ultimaNaBarra(ana), "Você marcou 3 no 1 na ↓");
   assert.ok(!ana.legendas.some(l => /marcou/.test(l[0])), "a própria Ana não recebe o aviso");
 });
 
@@ -847,6 +848,70 @@ test("sala simulada: excluir a conta apaga tudo do nome na nuvem e não registra
   assert.equal(banco.ler("usuarios/ana/nome"), "Ana", "volta quando a pessoa escolhe o nome de novo");
 });
 
+// A internet para bem na hora de começar. Se o app percebe, nem manda a marca de quem
+// começou; se não percebe, ela passa do limite (o app diz que não deu) e chega depois.
+for (const semSaber of [false, true]) {
+  test(`sala simulada: a internet ${semSaber ? "parou" : "caiu"} ao começar um desafio — dá para tentar de novo, e em outro aparelho continua sem dar`, async () => {
+    const naHoraDeComecar = async () => {
+      const banco = new Banco();
+      const ana = celular(banco, "uidAna", "Ana");
+      comId(banco, ana, "jana");
+      const eva = celular(banco, "uidEva", "Eva");
+      comId(banco, eva, "jeva");
+      await ficarAmigos(ana, "jana", eva, "jeva");
+      const codigo = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])');
+      eva.marcar("0-0", 2); // (com uma partida na tabela, o app pergunta antes: a internet para aí)
+      eva.rodar("this").__perguntar = async ({ titulo }) => { if (titulo === "Começar o desafio?") banco.cair("uidEva", { semSaber }); return true; };
+      await assert.rejects(eva.familia(`jogarDesafio("${codigo}")`), /network/);
+      assert.equal(eva.rodar("desafioDaTabela()"), null, "ainda não viu dado nenhum");
+      return { banco, eva, codigo, comecou: () => banco.ler(`desafios/${codigo}/comecou/jeva`) };
+    };
+
+    // a internet volta: a marca que chegou atrasada é deste aparelho, e a pessoa joga
+    const volta = await naHoraDeComecar();
+    await volta.banco.voltar("uidEva");
+    assert.equal(!!volta.comecou(), semSaber, "só chega sozinha se o app não percebeu");
+    assert.equal(await volta.eva.familia(`jogarDesafio("${volta.codigo}")`), true);
+    assert.equal(volta.eva.rodar("desafioDaTabela().codigo"), volta.codigo);
+    assert.ok(volta.comecou(), "fica marcado");
+
+    // fechou o app antes de a internet voltar (o que estava na fila se perdeu)
+    const fechou = await naHoraDeComecar();
+    fechou.eva.fechar();
+    await fechou.banco.voltar("uidEva", { fechou: true });
+    assert.equal(fechou.comecou(), null);
+    const reaberto = celular(fechou.banco, "uidEva", "Eva", { guardado: fechou.eva.armazenado });
+    assert.equal(await reaberto.familia(`jogarDesafio("${fechou.codigo}")`), true);
+    assert.ok(fechou.comecou(), "fica marcado");
+
+    // enquanto isso, começou no tablet: aí é outro aparelho mesmo
+    const outro = await naHoraDeComecar();
+    const tablet = celular(outro.banco, "uidEvaTablet", "Eva");
+    comId(outro.banco, tablet, "jeva");
+    assert.equal(await tablet.familia(`jogarDesafio("${outro.codigo}")`), true);
+    await outro.banco.voltar("uidEva");
+    await assert.rejects(outro.eva.familia(`jogarDesafio("${outro.codigo}")`), /já começou esse desafio em outro aparelho/);
+    assert.equal(outro.eva.rodar("desafioDaTabela()"), null);
+  });
+}
+
+test("sala simulada: a internet caiu ao desafiar alguém — o desafio não chega sozinho depois", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const eva = celular(banco, "uidEva", "Eva");
+  comId(banco, eva, "jeva");
+  await ficarAmigos(ana, "jana", eva, "jeva");
+  ana.marcar("0-0", 2);
+  ana.rodar("this").__perguntar = async ({ titulo }) => { if (titulo === "Começar o desafio?") banco.cair("uidAna"); return true; };
+  await assert.rejects(ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])'), /network/);
+  await banco.voltar("uidAna");
+  await assentar();
+  assert.equal(banco.ler("desafios"), null);
+  assert.equal(banco.ler("desafiosRecebidos/jeva"), null);
+  assert.match(await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])'), /^[a-z0-9]{8}$/, "e, com internet, dá certo");
+});
+
 test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as mesmas faces e os dois comparam", async () => {
   const banco = new Banco();
   const ana = celular(banco, "uidAna", "Ana");
@@ -887,11 +952,13 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   // outro aparelho da Eva: não começa de novo (veria os dados num e jogaria no outro)
   const eva2 = celular(banco, "uidEva", "Eva");
   comId(banco, eva2, "jeva");
+  eva2.rodar("this").__perguntar = async () => "fechou"; // (só joga quando o teste manda)
   await assert.rejects(eva2.familia(`jogarDesafio("${codigo}")`), /já começou esse desafio em outro aparelho/);
   // mas o aparelho que começou e parou antes de a tabela abrir (fechou o app) segue
   eva2.rodar(`localStorage.setItem("yam-desafios", JSON.stringify({ "${codigo}": { comecando: true } }))`);
   assert.equal(await eva2.familia(`jogarDesafio("${codigo}")`), true);
   assert.equal(eva2.rodar("desafioDaTabela().codigo"), codigo);
+  eva2.fechar();
 
   // os resultados e o placar (o de quem jogou primeiro só aparece depois de terminar)
   await ana.familia(`resultadoDoDesafio("${codigo}", 812)`);
@@ -977,6 +1044,360 @@ test("sala simulada: desafio com os mesmos dados — quem foi desafiado vê as m
   assert.equal(ana.familia(`textoDoDesafio("${codigo}")`), "");
   assert.equal(ana.familia(`JSON.stringify(Object.keys(meusDesafios()).includes("${outro}"))`), "true", "os outros desafios continuam");
   assert.equal(JSON.parse(desafioDe(ana, codigo)).podio.terminaram.length, 2, "o pódio continua no histórico");
+});
+
+test("sala simulada: recusar um desafio — sai da lista, quem chamou fica sabendo, e não vale vitória nem derrota", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const eva = celular(banco, "uidEva", "Eva");
+  comId(banco, eva, "jeva");
+  const dani = celular(banco, "uidDani", "Dani");
+  comId(banco, dani, "jdani");
+  await ficarAmigos(ana, "jana", eva, "jeva");
+  await ficarAmigos(ana, "jana", dani, "jdani");
+  eva.familia("escutarAmizades()");
+  await assentar();
+  eva.perguntas.length = 0;
+  eva.responder("outro", false); // Recusar, e depois Cancelar
+  const codigo = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])');
+  await assentar(200);
+  assert.deepEqual(eva.perguntas.slice(0, 2), ["Ana te desafiou", "Recusar o desafio de Ana?"]);
+  assert.equal(eva.familia("desafiosParaJogar().length"), 1, "cancelou: continua na lista");
+
+  assert.equal(await eva.familia(`recusarDesafio("${codigo}", "Ana")`), true);
+  await assentar();
+  const { em, ...resultado } = banco.ler(`desafios/${codigo}/resultados/jeva`);
+  assert.equal(typeof em, "number");
+  assert.deepEqual(resultado, { nome: "Eva", total: 0, desistiu: true });
+  assert.equal(banco.ler(`desafiosRecebidos/jeva/${codigo}`), null);
+  assert.equal(eva.familia("desafiosParaJogar().length"), 0);
+  assert.equal(eva.rodar("historico.length"), 0);
+
+  // do lado da Ana
+  await ana.familia(`lerResultadosDoDesafio("${codigo}")`);
+  assert.equal(ana.familia(`textoDoDesafio("${codigo}")`), "Eva recusou");
+  const terminou = async (id, cod, contra) => {
+    ana.rodar(`historico.unshift(${JSON.stringify({ id, data: new Date(id).toISOString(), total: 0, valores: tabelaCompleta(), desafio: { codigo: cod, contra } })}); recalcularTotaisHistorico(); salvarHistorico()`);
+    await ana.familia("atualizarDesafiosDoHistorico(true)");
+    return JSON.parse(ana.rodar("JSON.stringify(historico[0].desafio)"));
+  };
+  const d = await terminou(1700000000000, codigo, ["Eva"]);
+  assert.equal(d.fechado, true);
+  assert.equal(d.posicao, undefined, "jogou sozinha: sem colocação");
+  assert.deepEqual(d.podio.naoTerminaram.map(j => [j.nome, !!j.recusou, !!j.desistiu]), [["Eva", true, false]]);
+  assert.equal(ana.rodar("textoDoDesafioNoHistorico(historico[0])"), "Eva recusou o desafio");
+  assert.equal(ana.rodar("confrontos(historico).length"), 0, "não entra no você contra cada um");
+
+  // com três: quem recusou fica de fora, e vale contra quem jogou
+  eva.responder("fechou"); // (só fecha a pergunta)
+  const deTres = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }, { id: "jdani", nome: "Dani" }])');
+  await assentar();
+  await eva.familia(`recusarDesafio("${deTres}", "Ana")`);
+  await dani.familia(`jogarDesafio("${deTres}")`);
+  await dani.familia(`resultadoDoDesafio("${deTres}", 500)`);
+  const d3 = await terminou(1700000001000, deTres, ["Eva", "Dani"]);
+  assert.equal(d3.posicao, 1);
+  assert.equal(ana.rodar("textoDoDesafioNoHistorico(historico[0])"), "Você venceu o desafio com Dani");
+  assert.deepEqual(JSON.parse(ana.rodar("JSON.stringify(confrontos(historico).map(c => [c.nome, c.vitorias, c.derrotas]))")), [["Dani", 1, 0]]);
+
+  // desafio de antes (não anotava quem começou): continua como desistência
+  assert.equal(ana.familia('quemRecusou({ resultados: { jeva: { desistiu: true } } }, "jeva")'), false);
+});
+
+test("sala simulada: entrar numa sala com um desafio aberto pergunta antes e encerra o desafio (os dados dele não vão para a sala)", async () => {
+  const banco = new Banco();
+  const ana = celular(banco, "uidAna", "Ana");
+  comId(banco, ana, "jana");
+  const eva = celular(banco, "uidEva", "Eva");
+  comId(banco, eva, "jeva");
+  await ficarAmigos(ana, "jana", eva, "jeva");
+
+  // sem nada marcado ainda: "Cancelar" deixa tudo como está
+  const desafio = await ana.familia('criarDesafio([{ id: "jeva", nome: "Eva" }])');
+  ana.responder(false);
+  assert.equal(await ana.familia("prepararTabela()"), false);
+  assert.equal(ana.perguntas.at(-1), "Começar com a tabela zerada?");
+  assert.equal(ana.rodar("desafioDaTabela().codigo"), desafio, "o desafio continua");
+  assert.equal(banco.ler(`desafios/${desafio}/resultados`), null);
+
+  // seguindo em frente, o desafio fica como desistência e os dados voltam a ser sorteados
+  assert.equal(await ana.familia("prepararTabela()"), true);
+  await assentar(50);
+  assert.equal(ana.rodar("desafioDaTabela()"), null);
+  assert.equal(banco.ler(`desafios/${desafio}/resultados/jana/desistiu`), true);
+  assert.equal(ana.rodar("historico.length"), 0, "uma tabela vazia não vai para o histórico");
+
+  // tabela vazia e sem desafio: nem pergunta
+  const antes = ana.perguntas.length;
+  assert.equal(await ana.familia("prepararTabela()"), true);
+  assert.equal(ana.perguntas.length, antes);
+});
+
+// ---------- sem internet ----------
+
+test("sem internet: Pausar sai na hora, avisa, e a sala fica sabendo quando a conexão volta", async () => {
+  const banco = new Banco();
+  const { codigo, ana, bia } = await salaComTres(banco);
+  ana.marcar("0-0", 3);
+  await assentar();
+  banco.cair("uidAna");
+  assert.equal(await ana.familia("sairPerguntando()"), true, "não fica esperando a internet");
+  assert.equal(ana.familia("sessao"), null, "já saiu da sala");
+  assert.equal(ana.rodar("historico[0].codigoSala"), codigo, "a partida está em pausa no histórico");
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna/fora`), null, "a sala ainda não sabe");
+  await assentar(80); // 5 s depois
+  assert.equal(ana.legendas.at(-1)[0], "Você saiu, mas está sem internet");
+  await banco.voltar("uidAna");
+  await assentar(50);
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna/fora`), true);
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna/casas`), 1);
+  assert.equal(ana.armazenado.get("yam-saidas-da-sala"), "[]", "nada mais para mandar");
+  assert.equal(bia.familia("pausada()"), true, "os outros esperam por ela");
+});
+
+test("sem internet: desistiu e fechou o app; a sala fica sabendo quando ele abre de novo", async () => {
+  const banco = new Banco();
+  const { codigo, ana, bia } = await salaComTres(banco);
+  ana.marcar("0-0", 3);
+  await assentar();
+  banco.cair("uidAna");
+  ana.responder("outro", true); // Desistir da partida → confirma
+  assert.equal(await ana.familia("sairPerguntando()"), true);
+  assert.equal(ana.rodar("historico[0].salaDesistida.codigo"), codigo);
+  ana.fechar();
+  await banco.voltar("uidAna", { fechou: true }); // o que estava só na memória se perdeu
+  assert.ok(banco.ler(`partidas/${codigo}/jogadores/uidAna`), "a sala ainda conta com ela");
+  const deNovo = celular(banco, "uidAna", "Ana", { guardado: ana.armazenado });
+  await assentar(50);
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna`), null);
+  assert.equal(banco.ler(`partidas/${codigo}/nomes/ana`), null);
+  assert.equal(banco.ler(`partidas/${codigo}/desistiram/uidAna/nome`), "Ana");
+  assert.equal(deNovo.armazenado.get("yam-saidas-da-sala"), "[]");
+  assert.equal(vezEm(bia), "uidBia", "a partida segue sem ela");
+  deNovo.fechar();
+});
+
+test("sem internet: pausou e quer voltar assim que a conexão volta — a pausa vai antes, e ela entra de novo", async () => {
+  const banco = new Banco();
+  const { codigo, ana, bia } = await salaComTres(banco);
+  ana.marcar("0-0", 3);
+  await assentar();
+  banco.cair("uidAna");
+  await ana.familia("sairPerguntando()");
+  ana.fechar();
+  await banco.voltar("uidAna", { fechou: true });
+  const deNovo = celular(banco, "uidAna", "Ana", { guardado: ana.armazenado });
+  await deNovo.familia(`entrar("${codigo}", "Ana")`); // toca logo, com a pausa ainda para mandar
+  await assentar();
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna/fora`), null, "está jogando de novo");
+  assert.equal(deNovo.familia("sessao.codigo"), codigo);
+  assert.equal(bia.familia("pausada()"), false);
+  deNovo.fechar();
+});
+
+test("sem internet: abriu o app sem ver a sala e tocou em Sair — dá para pausar (o lugar não se perde)", async () => {
+  const banco = new Banco();
+  const { codigo, bia } = await salaComTres(banco);
+  bia.fechar();
+  banco.cair("uidBia");
+  const deNovo = celular(banco, "uidBia", "Bia", { guardado: bia.armazenado });
+  await assentar(50);
+  assert.equal(deNovo.familia("partida"), null, "a sala não carregou");
+  assert.equal(await deNovo.familia("sairPerguntando()"), true);
+  assert.deepEqual(deNovo.perguntas, ["Sair da partida?"]);
+  await banco.voltar("uidBia");
+  await assentar(50);
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidBia/fora`), true);
+  assert.equal(banco.ler(`partidas/${codigo}/nomes/bia`), "uidBia", "o lugar continua dela");
+});
+
+test("sem internet: Encerrar, Pular e Seguir sem quem falta avisam que não deu, e não vão sozinhos depois", async () => {
+  const banco = new Banco();
+  const { codigo, ana } = await salaComTres(banco);
+  ana.marcar("0-0", 3);
+  await assentar();
+  const avisos = [];
+  ana.rodar("this").__avisar = titulo => avisos.push(titulo);
+  ana.rodar("perguntar = async p => { if (!p.nao) globalThis.__avisar(p.titulo); return true; }");
+  banco.cair("uidAna");
+  await ana.familia("encerrarPartida()");
+  await ana.familia('pularVez("uidBia")');
+  assert.deepEqual(avisos, ["Não deu para encerrar", "Não deu para pular"]);
+  await banco.voltar("uidAna");
+  await assentar(50);
+  assert.equal(banco.ler(`partidas/${codigo}/encerrada`), null);
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna/pulos`), null);
+  // com internet, vão
+  await ana.familia('pularVez("uidBia")');
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna/pulos/uidBia`), 1);
+});
+
+test("botões da sala: não são refeitos a cada novidade (o toque não se perde)", async () => {
+  const banco = new Banco();
+  const tela = telaMinima();
+  const ana = celular(banco, "uidAna", "Ana", { tela });
+  const codigo = await ana.familia('criar("Ana", "livre", false)');
+  const bia = celular(banco, "uidBia", "Bia");
+  await bia.familia(`entrar("${codigo}", "Bia")`);
+  await assentar();
+  await ana.familia("comecarPartida()");
+  await assentar();
+  const barra = tela.getElementById("familia-barra");
+  const botoes = barra.querySelectorAll("button");
+  const texto = () => barra.children.filter(b => !b.hidden).map(b => b.textContent).join("|");
+  assert.equal(texto(), `Sala ${codigo}||Convidar|Sair|2 jogadores`);
+
+  bia.familia('gravarMensagem({ t: "oi" })');
+  bia.rodar(`state = ${JSON.stringify(tabelaCompleta())}; familia.sincronizar()`);
+  await assentar();
+  assert.equal(texto(), `Sala ${codigo}|1|Convidar|Encerrar|Sair|2 jogadores · 1 terminou`);
+  assert.ok(barra.querySelectorAll("button").every((b, i) => b === botoes[i]), "os mesmos botões de antes");
+
+  // e tocar em Sair funciona (Pausar)
+  botoes.at(-1).click();
+  await assentar(50);
+  assert.equal(ana.perguntas.at(-1), "Sair da partida?");
+  assert.equal(barra.hidden, true);
+  assert.equal(tela.getElementById("botao-sala").hidden, false);
+});
+
+test("listas de amigos: com o dedo na tela, esperam para se refazer", async () => {
+  const banco = new Banco();
+  const tela = telaMinima();
+  const ana = celular(banco, "uidAna", "Ana", { tela });
+  comId(banco, ana, "jana");
+  const eva = celular(banco, "uidEva", "Eva");
+  comId(banco, eva, "jeva");
+  await ficarAmigos(ana, "jana", eva, "jeva");
+  await ana.familia("abrirAmigos()");
+  ana.rodar('mostrarTela("tela-amigos")');
+  await assentar();
+  const lista = tela.getElementById("lista-amigos");
+  const linha = lista.children[0];
+  assert.match(linha.textContent, /Eva/);
+  tela.body.avisar("pointerdown");
+  ana.familia("amizadesMudaram()"); // a Eva abriu o app bem nessa hora
+  assert.ok(lista.children[0] === linha, "a linha ainda é a mesma, debaixo do dedo");
+  tela.body.avisar("pointerup");
+  await assentar(20);
+  assert.ok(lista.children[0] !== linha, "refeita depois que o dedo saiu");
+});
+
+test("sem nome de usuário: Amigos e Desafiar têm o botão de escolher um, e depois voltam para onde a pessoa estava", async () => {
+  const banco = new Banco();
+  const tela = telaMinima();
+  const ana = celular(banco, "uidAna", "Ana", { tela });
+  await ana.familia("abrirAmigos()");
+  assert.equal(tela.getElementById("amigos-criar-nome").hidden, false);
+  await ana.familia("abrirDesafiar()");
+  const escolher = tela.getElementById("desafiar-criar-nome");
+  assert.equal(escolher.hidden, false);
+  escolher.click();
+  assert.equal(tela.getElementById("janela-desafiar").hidden, true);
+  assert.equal(tela.getElementById("janela-nome").hidden, false);
+  tela.getElementById("campo-nome").value = "Ana";
+  ana.rodar("salvarNome({ preventDefault() {} })");
+  await assentar(200);
+  assert.ok(ana.rodar("(lerUsuario() || {}).id"), "ganhou o nome");
+  assert.equal(tela.getElementById("janela-desafiar").hidden, false, "volta para Desafiar");
+  assert.equal(escolher.hidden, true);
+});
+
+// Ana e Bia na mesma sala, com a tela da Ana de verdade.
+async function duplaNaSala(banco) {
+  const tela = telaMinima();
+  const ana = celular(banco, "uidAna", "Ana", { tela });
+  comId(banco, ana, "jana");
+  const bia = celular(banco, "uidBia", "Bia");
+  comId(banco, bia, "jbia");
+  const codigo = await ana.familia('criar("Ana", "livre", false)');
+  await bia.familia(`entrar("${codigo}", "Bia")`);
+  await assentar();
+  const mandar = (de, chave, t, em) => banco.gravar(de.uid, { [`partidas/${codigo}/jogadores/${de.uid}/mensagens/${chave}`]: { t, em } });
+  return { tela, ana, bia, codigo, mandar };
+}
+
+test("chat: nome só na primeira de mensagens seguidas, com dia e hora; a linha que não mudou é a mesma; tocar abre o perfil", async () => {
+  const banco = new Banco();
+  const { tela, ana, bia, mandar } = await duplaNaSala(banco);
+  const agora = Date.now();
+  mandar(bia, "m1", "bora?", agora - 3 * 24 * 60 * 60 * 1000);
+  mandar(bia, "m2", "cheguei", agora - 2);
+  mandar(ana, "m1", "já vou", agora - 1);
+  await assentar();
+  ana.familia("abrirChat()");
+  const lista = tela.getElementById("chat-lista");
+  const linhas = [...lista.children];
+  const parte = (li, classe) => (li.querySelector(classe) || { textContent: null }).textContent;
+  assert.deepEqual(linhas.map(li => [parte(li, ".chat-nome"), parte(li, ".chat-texto")]), [["Bia", "bora?"], [null, "cheguei"], [null, "já vou"]]);
+  assert.match(parte(linhas[0], ".chat-hora"), /^\d\d\/\d\d \d\d:\d\d$/, "de outro dia: com o dia");
+  assert.match(parte(linhas[2], ".chat-hora"), /^\d\d:\d\d$/);
+  assert.deepEqual(linhas.map(li => li.querySelector(".avatar").classList.contains("repetida")), [true, false, false], "a bolinha, só na última");
+  assert.match(linhas[1].getAttribute("aria-label"), /^Bia, \d\d:\d\d: cheguei$/);
+
+  mandar(bia, "m3", "vai", Date.now());
+  await assentar();
+  assert.equal(lista.childElementCount, 4);
+  assert.ok(linhas.every((li, i) => li === lista.children[i]), "as de antes não foram refeitas (o toque não se perde)");
+
+  // na sala não dá para desafiar; quem não é amigo pode ser adicionado dali
+  const id = nome => tela.getElementById(nome);
+  linhas[1].click();
+  assert.equal(id("janela-perfil").hidden, false);
+  assert.equal(id("perfil-nome").textContent, "Bia");
+  assert.equal(id("perfil-desafiar").hidden, true);
+  assert.equal(id("perfil-adicionar").textContent, "Adicionar aos amigos");
+  bia.rodar('globalThis.__perguntar = async () => "fechou"'); // (a Bia não responde ao pedido)
+  id("perfil-adicionar").click();
+  await assentar();
+  assert.equal(banco.ler("pedidosAmizade/jbia/jana/nome"), "Ana");
+  linhas[1].click();
+  assert.equal(id("perfil-adicionar").textContent, "Pedido enviado");
+  assert.equal(id("perfil-adicionar").disabled, true);
+
+  // bloquear e denunciar: em Mais opções, sem um botão mais chamativo que o outro
+  ana.rodar("perguntar = async o => { globalThis.pergunta = o; return false; }");
+  id("perfil-mais").click();
+  await assentar();
+  assert.deepEqual({ ...ana.rodar("({ titulo: pergunta.titulo, sim: pergunta.sim, outro: pergunta.outro, semPrincipal: pergunta.semPrincipal })") },
+    { titulo: "Bia", sim: "Bloquear", outro: "Denunciar", semPrincipal: true });
+});
+
+test("mensagens na tela: sobem uma depois da outra, as que demorariam muito ficam só no chat, e somem no fim", async () => {
+  const banco = new Banco();
+  const { tela, ana } = await duplaNaSala(banco);
+  const subindo = () => tela.getElementById("reacoes-voando").querySelectorAll(".reacao-mensagem");
+  const esperas = () => subindo().map(el => parseInt(el.style.animationDelay, 10));
+  for (let i = 0; i < 20; i++) ana.familia(`mostrarMensagemNaTela("oi ${i}", "Bia", "uidBia")`);
+  const e = esperas();
+  assert.equal(e[0], 0);
+  assert.ok(e.slice(1).every((x, i) => x - e[i] > 900), "cada uma espera a de cima sair do lugar: " + e);
+  assert.ok(e.length < 12 && e.at(-1) <= 8000, "as últimas ficam só no chat: " + e);
+  await assentar(200); // (os relógios andam 100 vezes mais rápido)
+  assert.equal(subindo().length, 0);
+
+  // quem pediu menos movimento: aparecem paradas, uma de cada vez
+  ana.familia("proximaMensagemEm = 0");
+  ana.rodar("matchMedia = () => ({ matches: true })");
+  ana.familia('mostrarMensagemNaTela("oi", "Bia", "uidBia"); mostrarMensagemNaTela("tudo bem?", "Bia", "uidBia")');
+  const [primeira, segunda] = subindo();
+  assert.ok(parseInt(segunda.style.animationDelay, 10) >= parseInt(primeira.style.animationDuration, 10) - 50);
+});
+
+test("link de outra sala com a pessoa já numa sala: pergunta se troca, e o da mesma sala só avisa", async () => {
+  const banco = new Banco();
+  const { codigo, bia } = await salaComTres(banco);
+  const dani = celular(banco, "uidDani", "Dani");
+  const outra = await dani.familia('criar("Dani", "livre", false)');
+  await assentar();
+  bia.rodar(`abrirEntrarNaSala("${codigo}")`);
+  assert.equal(bia.legendas.at(-1)[0], `Você já está na sala ${codigo}`);
+  bia.rodar(`abrirEntrarNaSala("${outra}")`);
+  await assentar(200);
+  assert.equal(bia.perguntas[0], `Trocar para a sala ${outra}?`);
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidBia/fora`), true, "a de antes ficou em pausa");
+  assert.equal(bia.rodar('document.getElementById("familia-codigo").value'), outra, "com o código já preenchido");
 });
 
 test("conta com email: cadastrar num aparelho e entrar com o email no outro traz o nome, o código e as partidas", async () => {

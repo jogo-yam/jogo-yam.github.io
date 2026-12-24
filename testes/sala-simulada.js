@@ -76,6 +76,32 @@ class Banco {
     this.emails = new Map(); // login com email: email -> { senha, uid } (o mesmo para todos os celulares)
     this.linksDeSenha = [];  // emails que pediram "esqueci a senha"
     this.confirmacoes = [];  // emails que receberam o link de confirmar
+    this.semRede = new Map();  // uid -> gravações esperando a internet voltar
+    this.semSaber = new Set(); // uid sem internet que ainda acha que tem
+    this.conexoes = new Set(); // quem ouve .info/connected: { uid, cb }
+  }
+
+  // O celular fica sem internet: ler dá erro, e gravar fica esperando (como no
+  // Firebase, só na memória do app: `voltar(uid, { fechou: true })` perde a fila).
+  // semSaber: a internet parou, mas o app ainda acha que está conectado.
+  cair(uid, { semSaber = false } = {}) {
+    this.semRede.set(uid, []);
+    if (semSaber) { this.semSaber.add(uid); return; }
+    for (const c of this.conexoes) if (c.uid === uid) c.cb(new Foto(false));
+  }
+  async voltar(uid, { fechou = false } = {}) {
+    const fila = this.semRede.get(uid) || [];
+    this.semRede.delete(uid);
+    this.semSaber.delete(uid);
+    if (!fechou) for (const mandar of fila) await mandar();
+    for (const c of [...this.conexoes]) if (c.uid === uid) c.cb(new Foto(true));
+    for (const o of [...this.ouvintes]) if (o.uid === uid) o.cb(new Foto(this.ler(o.caminho)));
+  }
+  comRede(uid, gravar) {
+    return (...a) => {
+      const fila = this.semRede.get(uid);
+      return fila ? new Promise((ok, erro) => fila.push(() => gravar(...a).then(ok, erro))) : gravar(...a);
+    };
   }
 
   ler(caminho) { return copia(pegar(this.arvore, caminho)); }
@@ -106,6 +132,11 @@ class Banco {
         this.recusadas.push({ uid, caminho });
         throw erroDePermissao();
       }
+      // desafio: a marca de que alguém começou só entra uma vez
+      if (this.regras && m[0] === "desafios" && m[2] === "comecou" && m[3] && pegar(this.arvore, caminho) !== null) {
+        this.recusadas.push({ uid, caminho });
+        throw erroDePermissao();
+      }
       // apagar a sala inteira: só depois de 3 dias
       if (this.regras && m[0] === "partidas" && m.length === 2 && pegar(nova, caminho) === null) {
         const criada = pegar(this.arvore, `${caminho}/criadaEm`);
@@ -131,7 +162,7 @@ class Banco {
     for (const o of [...this.ouvintes]) {
       if (mudou.some(c => c.startsWith(o.caminho) || o.caminho.startsWith(c))) {
         const foto = new Foto(this.ler(o.caminho));
-        Promise.resolve().then(() => { if (this.ouvintes.has(o)) o.cb(foto); });
+        Promise.resolve().then(() => { if (this.ouvintes.has(o) && !this.semRede.has(o.uid)) o.cb(foto); });
       }
     }
   }
@@ -202,6 +233,7 @@ class Banco {
       ref: (_, caminho = "") => ({ caminho: String(caminho) }),
       serverTimestamp: () => ({ ".sv": "timestamp" }),
       get: async r => {
+        if (banco.semRede.has(uid)) throw new Error("Client is offline.");
         const valor = banco.ler(caminhoDe(r));
         if (!r.filtros || !valor) return new Foto(valor);
         // consulta: orderByChild + startAt/endAt + limitToFirst
@@ -218,31 +250,33 @@ class Banco {
       startAt: de => ({ de }),
       endAt: ate => ({ ate }),
       limitToFirst: limite => ({ limite }),
-      set: async (r, v) => banco.gravar(uid, { [caminhoDe(r)]: v }),
-      update: async (r, v) => banco.gravar(uid, comoUpdate(r, v)),
-      remove: async r => banco.gravar(uid, { [caminhoDe(r)]: null }),
-      runTransaction: async (r, fn) => {
+      set: banco.comRede(uid, async (r, v) => banco.gravar(uid, { [caminhoDe(r)]: v })),
+      update: banco.comRede(uid, async (r, v) => banco.gravar(uid, comoUpdate(r, v))),
+      remove: banco.comRede(uid, async r => banco.gravar(uid, { [caminhoDe(r)]: null })),
+      runTransaction: banco.comRede(uid, async (r, fn) => {
         const novo = fn(banco.ler(caminhoDe(r)));
         if (novo === undefined) return { committed: false, snapshot: new Foto(banco.ler(caminhoDe(r))) };
         banco.gravar(uid, { [caminhoDe(r)]: novo });
         return { committed: true, snapshot: new Foto(banco.ler(caminhoDe(r))) };
-      },
+      }),
       onValue: (r, cb) => {
         if (caminhoDe(r) === ".info/connected") {
-          Promise.resolve().then(() => cb(new Foto(true)));
-          return () => {};
+          const c = { uid, cb };
+          banco.conexoes.add(c);
+          Promise.resolve().then(() => { if (banco.conexoes.has(c)) cb(new Foto(!banco.semRede.has(uid) || banco.semSaber.has(uid))); });
+          return () => banco.conexoes.delete(c);
         }
-        const o = { caminho: caminhoDe(r), cb };
+        const o = { uid, caminho: caminhoDe(r), cb };
         banco.ouvintes.add(o);
-        Promise.resolve().then(() => { if (banco.ouvintes.has(o)) cb(new Foto(banco.ler(o.caminho))); });
+        Promise.resolve().then(() => { if (banco.ouvintes.has(o) && !banco.semRede.has(uid)) cb(new Foto(banco.ler(o.caminho))); });
         return () => banco.ouvintes.delete(o);
       },
       onDisconnect: r => ({
-        update: async v => {
+        update: banco.comRede(uid, async v => {
           if (!banco.aoCair.has(uid)) banco.aoCair.set(uid, new Map());
           banco.aoCair.get(uid).set(caminhoDe(r), v);
-        },
-        cancel: async () => { if (banco.aoCair.has(uid)) banco.aoCair.get(uid).delete(caminhoDe(r)); }
+        }),
+        cancel: banco.comRede(uid, async () => { if (banco.aoCair.has(uid)) banco.aoCair.get(uid).delete(caminhoDe(r)); })
       })
     };
     return fb;
@@ -292,7 +326,8 @@ function documentoDeMentira() {
 
 // Um celular: app.js + familia.js, com o próprio localStorage e as respostas
 // que a pessoa daria nas perguntas (fila; sem resposta = "sim").
-function celular(banco, uid, nome, { guardado = null } = {}) {
+// tela: uma telaMinima(), para olhar e tocar nos elementos do index.html.
+function celular(banco, uid, nome, { guardado = null, tela = null } = {}) {
   const fb = banco.firebaseDe(uid);
   const enviados = []; // pedidos ao servidor de avisos
   const perguntas = [];
@@ -303,7 +338,7 @@ function celular(banco, uid, nome, { guardado = null } = {}) {
     armazenado: guardado ? Object.fromEntries(guardado) : { "yam-nome": nome },
     extras: {
       __firebase: fb,
-      document: documentoDeMentira(),
+      document: tela || documentoDeMentira(),
       scrollTo() {},
       performance, // (o pódio anima: confete, contagem)
       requestAnimationFrame: fn => { const t = setTimeout(() => fn(performance.now()), 16); if (t.unref) t.unref(); return t; },
@@ -313,6 +348,7 @@ function celular(banco, uid, nome, { guardado = null } = {}) {
     }
   });
   rodar(`nomeJogador = ${JSON.stringify(nome)}`);
+  if (tela) tela.rodar = rodar; // (os onclick="…" do index.html)
   // (com o botão, se tiver: aviso.acao.fazer() é tocar nele)
   rodar("this").__legenda = (l, acao) => legendas.push(Object.assign([...l], { acao }));
   rodar("mostrarLegenda = (l, tipo, acao) => globalThis.__legenda(l, acao)");

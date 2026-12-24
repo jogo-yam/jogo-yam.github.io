@@ -65,8 +65,8 @@ function carregarApp({ armazenado = {}, extras = {} } = {}) {
 }
 
 // Compara valores que vieram de dentro do app (outro "mundo" do JavaScript).
-const igual = (recebido, esperado, msg) =>
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(recebido)), esperado, msg);
+const igual = (recebido, esperado, ...msg) =>
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(recebido)), esperado, ...msg);
 
 // Uma tabela completa e válida, com 3 pontos a mais por coluna em cada linha
 // numérica (bônus garantido) e combinações fixas. `mudar` troca casas.

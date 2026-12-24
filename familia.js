@@ -48,7 +48,7 @@ function lerSessao() {
 
 function guardarSessao(s) {
   sessao = s;
-  if (s) localStorage.setItem(CHAVE_SESSAO, JSON.stringify(s));
+  if (s) guardarNoAparelho(CHAVE_SESSAO, s);
   else localStorage.removeItem(CHAVE_SESSAO);
 }
 
@@ -108,6 +108,17 @@ async function precisaDeConexao() {
   if (!await esperarConexao(8000)) throw new Error("network: sem conexão com o banco");
 }
 
+// O que muda a partida de todos (encerrar, pular…) só vai com conexão: sem ela,
+// dá erro em vez de ficar esperando, e de ir sozinho bem depois.
+async function comConexao(mandar) {
+  const demora = setTimeout(() => {
+    ultimoAviso = Date.now();
+    mostrarLegenda(["Conectando…", "Esperando a internet para falar com a sala."]);
+  }, 700);
+  try { await precisaDeConexao(); } finally { clearTimeout(demora); }
+  return comLimite(mandar());
+}
+
 // get() falha na hora ("client is offline") se a conexão ainda está abrindo:
 // espera conectar e tenta de novo (até 3 vezes) antes de desistir.
 async function lerDoBanco(caminho) {
@@ -130,8 +141,9 @@ const $ = id => document.getElementById(id);
 
 async function entrar(codigo, nome, modo = null, soDados = null) {
   const user = await usuario();
+  await comLimite(mandarSaidas()); // (saí sem internet: a sala fica sabendo antes de eu voltar)
   const raiz = `partidas/${codigo}`;
-  const snap = await lerDoBanco(raiz);
+  const snap = await comLimite(lerDoBanco(raiz));
   if (!snap.exists() || !snap.child("criador").exists()) throw new Error("Não existe sala com esse código.");
   if (snap.child("revelada").val() || snap.child("encerrada").val()) throw new Error("A partida dessa sala já terminou.");
 
@@ -147,12 +159,12 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
   let assumido = null;
   let resultado;
   try {
-    resultado = await runTransaction(ref(db, `${raiz}/nomes/${chave}`), atual => {
+    resultado = await comLimite(runTransaction(ref(db, `${raiz}/nomes/${chave}`), atual => {
       assumido = null;
       if (atual === null || atual === user.uid) return user.uid;
       if (meuNomeDeUsuario) { assumido = atual; return user.uid; }
       return undefined;
-    });
+    }));
   } catch (e) {
     if (assumido && negado(e)) throw jaTemNome();
     throw e;
@@ -161,7 +173,7 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
 
   // se esse celular já estava na partida com outro nome, libera o nome antigo
   const chaveAntiga = snap.child(`jogadores/${user.uid}/chave`).val();
-  if (chaveAntiga && chaveAntiga !== chave) await remove(ref(db, `${raiz}/nomes/${chaveAntiga}`));
+  if (chaveAntiga && chaveAntiga !== chave) await comLimite(remove(ref(db, `${raiz}/nomes/${chaveAntiga}`)));
 
   // sala com vez: o modo vem de quem criou; quem entra no meio começa na rodada atual
   const sala = snap.val();
@@ -201,7 +213,7 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
   }
 
   const identidade = (lerUsuario() || {}).id || null; // as estatísticas dos outros acham a pessoa por ela
-  await update(ref(db, `${raiz}/jogadores/${user.uid}`), {
+  await comLimite(update(ref(db, `${raiz}/jogadores/${user.uid}`), {
     nome, chave, id: identidade, corMesa: mesaAtual(), corDados: dadosAtuais(), terminou: false, total: null, colunas: null, valores: null,
     modo: modoDaSalaAgora, soDados: soDadosAgora, fora: null, // (voltou da pausa)
     casas: casasMarcadas(),
@@ -213,9 +225,9 @@ async function entrar(codigo, nome, modo = null, soDados = null) {
     ...(atraso ? { atraso: { rodadas: atraso.rodadas, agora: atraso.agora } } : {}), // (os outros ficam sabendo)
     // quem criou a sala: o que só quem criou guarda (pulos e quem foi dispensado) vem junto
     ...(antigo && sala.criador === assumido ? { pulos: antigo.pulos || null, dispensados: antigo.dispensados || null } : {})
-  });
+  }));
   // e este aparelho passa a ser quem criou (as regras deixam só o dono do nome de usuário)
-  if (antigo && sala.criador === assumido) await set(ref(db, `${raiz}/criador`), user.uid).catch(() => {});
+  if (antigo && sala.criador === assumido) await comLimite(set(ref(db, `${raiz}/criador`), user.uid)).catch(() => {});
   guardarSessao({ codigo, chave });
   guardarSalaCriada(codigo); // (para apagar a sala depois de 3 dias, se ninguém apagou)
   if (voltouDaPausa) chamarQuemPausou("voltou"); // quem ainda está fora fica sabendo
@@ -291,7 +303,7 @@ function salasCriadas() {
 // quem abrir o app primeiro apaga a sala (quem criou pode nunca mais voltar).
 function guardarSalaCriada(codigo) {
   if (salasCriadas().some(s => s.codigo === codigo)) return;
-  localStorage.setItem(CHAVE_CRIADAS, JSON.stringify([...salasCriadas(), { codigo, em: Date.now() }]));
+  gravarJson(CHAVE_CRIADAS, [...salasCriadas(), { codigo, em: Date.now() }]);
 }
 
 // Ao abrir o app, uma vez por dia, apaga as salas vencidas da lista.
@@ -337,7 +349,7 @@ async function limparSalasAntigas() {
       if (sala.em < Date.now() - 30 * DIA) apagadas.push(sala.codigo);
     }
   }
-  localStorage.setItem(CHAVE_CRIADAS, JSON.stringify(salasCriadas().filter(s => !apagadas.includes(s.codigo))));
+  gravarJson(CHAVE_CRIADAS, salasCriadas().filter(s => !apagadas.includes(s.codigo)));
   return apagadas;
 }
 
@@ -345,16 +357,16 @@ async function criar(nome, modo = "livre", soDados = false) {
   const user = await usuario();
   for (let tentativa = 0; tentativa < 6; tentativa++) {
     const codigo = String(Math.floor(10000 + Math.random() * 90000));
-    const r = await runTransaction(ref(db, `partidas/${codigo}/criador`),
-      atual => atual === null ? user.uid : undefined);
+    const r = await comLimite(runTransaction(ref(db, `partidas/${codigo}/criador`),
+      atual => atual === null ? user.uid : undefined));
     if (r.committed) {
-      await update(ref(db, `partidas/${codigo}`), { criadaEm: serverTimestamp() });
+      await comLimite(update(ref(db, `partidas/${codigo}`), { criadaEm: serverTimestamp() }));
       // na lista de salas abertas: todo dia o servidor de avisos avisa quem pausou
       // no último dia e apaga as salas vencidas (com as regras antigas, fica de fora)
-      await set(ref(db, `abertas/${codigo}`), true).catch(() => {});
+      await comLimite(set(ref(db, `abertas/${codigo}`), true)).catch(() => {});
       // sala de espera: só começa quando quem criou tocar em Começar (com as regras
       // antigas a gravação é recusada e a sala começa na hora, como antes)
-      await update(ref(db, `partidas/${codigo}`), { iniciada: false }).catch(() => {});
+      await comLimite(update(ref(db, `partidas/${codigo}`), { iniciada: false })).catch(() => {});
       await entrar(codigo, nome, modo, soDados);
       guardarSalaCriada(codigo);
       limparSalasAntigas(); // em segundo plano
@@ -369,23 +381,54 @@ function pararDeEscutar() {
   pararEscuta = null;
 }
 
-async function sair() {
-  if (!sessao) return;
-  const { codigo, chave } = sessao;
-  const uid = auth.currentUser && auth.currentUser.uid;
-  await pararDeMarcarAberto();
+// Sair, pausar e desistir valem na hora neste aparelho, com ou sem internet.
+function largarSala() {
+  pararDeMarcarAberto();
   pararDeEscutar();
   guardarSessao(null);
   partida = null;
   reiniciarVez();
   atualizarBarra();
   fecharEspera();
-  if (uid) {
-    try {
-      await remove(ref(db, `partidas/${codigo}/jogadores/${uid}`));
-      await remove(ref(db, `partidas/${codigo}/nomes/${chave}`));
-    } catch { /* sem conexão: tudo bem, a partida segue sem este jogador */ }
-  }
+}
+
+// O que a sala precisa saber de quem saiu fica anotado até o servidor confirmar:
+// sem internet, vai quando ela voltar, mesmo que a pessoa feche o app antes.
+const CHAVE_SAIDAS = "yam-saidas-da-sala"; // [{ em, gravacoes: [["set" | "update" | "remove", caminho, valor]] }]
+let saidas = null; // (a lista daqui; a do aparelho vale ao abrir o app de novo)
+let mandandoSaidas = null;
+
+function avisarSaida(gravacoes) {
+  saidas = [...(saidas || lerJson(CHAVE_SAIDAS, [])), { em: Date.now(), gravacoes }];
+  gravarJson(CHAVE_SAIDAS, saidas);
+  comLimite(mandarSaidas(), 5000).catch(() => {
+    ultimoAviso = Date.now();
+    mostrarLegenda(["Você saiu, mas está sem internet", "A sala só fica sabendo quando a conexão voltar."]);
+  });
+}
+
+function mandarSaidas() {
+  const mandar = { set, update, remove };
+  return mandandoSaidas ||= (async () => {
+    saidas ||= lerJson(CHAVE_SAIDAS, []);
+    while (saidas.length) {
+      const { em, gravacoes } = saidas[0];
+      if (Date.now() - em < PRAZO_DA_SALA) for (const [como, caminho, ...valor] of gravacoes) {
+        try { await mandar[como](ref(db, caminho), ...valor); }
+        catch (e) { if (ehErroDeConexao(e)) return; } // recusada: a sala já não me espera mais
+      }
+      saidas = saidas.slice(1);
+      gravarJson(CHAVE_SAIDAS, saidas);
+    }
+  })().finally(() => { mandandoSaidas = null; });
+}
+
+function sair(antes = []) {
+  if (!sessao) return;
+  const { codigo, chave } = sessao;
+  const uid = minhaUid();
+  largarSala();
+  if (uid) avisarSaida([...antes, ["remove", `partidas/${codigo}/jogadores/${uid}`], ["remove", `partidas/${codigo}/nomes/${chave}`]]);
 }
 
 // Continuar uma partida pela metade que era desta sala: se ela ainda está aberta,
@@ -785,7 +828,7 @@ async function trazerCofreAntigo(u) {
     const r = mesclarHistorico(historico, antigo, lerExcluidas());
     chegaram = aplicarHistoricoDaNuvem({ ...r, enviar: {} });
   }
-  localStorage.setItem("yam-cofre-antigo-lido", cofre);
+  try { localStorage.setItem("yam-cofre-antigo-lido", cofre); } catch {}
   return chegaram;
 }
 
@@ -1014,7 +1057,7 @@ async function registrarNomeSePrecisar(pedido = false) {
     if (!e.tomado) return; // sem internet: tenta na próxima vez
     const chave = chaveDoNome(nomeJogador);
     try {
-      if (localStorage.getItem("yam-nome-tomado") === chave) return;
+      if (!pedido && localStorage.getItem("yam-nome-tomado") === chave) return;
       localStorage.setItem("yam-nome-tomado", chave);
     } catch { return; }
     ultimoAviso = Date.now();
@@ -1043,13 +1086,8 @@ function escutar() {
     // continuei esta partida em outro aparelho (o lugar foi assumido lá): saio daqui
     const eu = partida && partida.jogadores && partida.jogadores[uid];
     if (eu && ehJogadorDeVerdade(eu) && !jogadoresDe(partida).some(j => j.uid === uid)) {
-      pararDeMarcarAberto();
-      pararDeEscutar();
-      guardarSessao(null);
       marcarSalaDaTabela(null);
-      partida = null;
-      reiniciarVez();
-      atualizarBarra();
+      largarSala();
       ultimoAviso = Date.now();
       mostrarLegenda(["Partida continuada em outro aparelho", "Você assumiu o seu lugar na sala por outro aparelho. Por aqui, a tabela fica como estava."]);
       return;
@@ -1057,12 +1095,7 @@ function escutar() {
     if (eu && eu.terminou === true && typeof eu.atualizadoEm === "number") anotarQuandoTerminou(eu.atualizadoEm);
     if (!partida || !partida.jogadores || !partida.jogadores[uid]) {
       // a partida sumiu ou este jogador saiu em outro lugar
-      pararDeMarcarAberto();
-      pararDeEscutar();
-      guardarSessao(null);
-      partida = null;
-      reiniciarVez();
-      atualizarBarra();
+      largarSala();
       return;
     }
     marcarAberto();
@@ -1143,7 +1176,6 @@ function atualizarBarra(erro) {
   try { escutarAmizades(); } catch {}
   const barra = $("familia-barra");
   if (!barra) return;
-  barra.innerHTML = "";
 
   // fora de sala: só o botão "Jogar em sala" no topo, ao lado do YAM
   $("botao-sala").hidden = !!sessao;
@@ -1153,46 +1185,34 @@ function atualizarBarra(erro) {
   atualizarEsperaDaSala(); // também ao sair: a sala de espera tem que sumir
   if (!sessao) return;
 
-  const info = document.createElement("div");
-  info.className = "familia-info";
-  const titulo = document.createElement("strong");
+  const { titulo, chat, contador, encerrar, status } = partesDaBarra ||= montarBarra(barra);
   titulo.textContent = `Sala ${sessao.codigo}`;
-  // o resumo vai numa linha só dele, embaixo dos botões (no celular não cabia
-  // ao lado deles e ficava cortado com "…")
-  const status = document.createElement("small");
-  status.className = "familia-status";
-  status.textContent = erro || textoDoStatus();
-  info.append(titulo);
-  barra.appendChild(info);
-
-  const chat = document.createElement("button");
-  chat.className = "botao-chat";
-  chat.title = "Conversa da sala";
   const novas = partida ? naoLidas() : 0;
   chat.setAttribute("aria-label", novas ? `Conversa da sala, ${novas} nova${novas === 1 ? "" : "s"}` : "Conversa da sala");
-  chat.innerHTML = `${icone("chat")}<span class="chat-contador">${novas > 9 ? "9+" : novas || ""}</span>`;
-  chat.onclick = abrirChat;
-  barra.appendChild(chat);
+  contador.textContent = novas > 9 ? "9+" : novas || "";
+  encerrar.hidden = !(partida && partida.criador === minhaUid() && !partida.revelada && jogadoresDe(partida).some(j => j.terminou));
+  status.textContent = erro || textoDoStatus();
+}
 
-  const convidarBotao = document.createElement("button");
-  rotular(convidarBotao, "enviar", "Convidar");
-  convidarBotao.onclick = abrirConvites;
-  barra.appendChild(convidarBotao);
-
-  const uid = auth.currentUser && auth.currentUser.uid;
-  if (partida && partida.criador === uid && !partida.revelada &&
-      jogadoresDe(partida).some(j => j.terminou)) {
-    const encerrar = document.createElement("button");
-    encerrar.textContent = "Encerrar";
-    encerrar.onclick = encerrarPartida;
-    barra.appendChild(encerrar);
-  }
-
-  const botaoSair = document.createElement("button");
-  botaoSair.textContent = "Sair";
-  botaoSair.onclick = confirmarSair;
-  barra.appendChild(botaoSair);
-  barra.appendChild(status);
+// Os botões da barra são feitos uma vez só: refeitos a cada novidade da sala, um
+// toque bem nessa hora se perdia (o botão sumia de baixo do dedo).
+let partesDaBarra = null;
+function montarBarra(barra) {
+  const botao = (fazer, classe = "") => { const b = elemento("button", classe); b.onclick = fazer; return b; };
+  const titulo = elemento("strong", ""), contador = elemento("span", "chat-contador");
+  const chat = botao(abrirChat, "botao-chat"), convidar = botao(abrirConvites), encerrar = botao(encerrarPartida), sairDaqui = botao(confirmarSair);
+  chat.title = "Conversa da sala";
+  rotular(chat, "chat");
+  chat.append(contador);
+  rotular(convidar, "enviar", "Convidar");
+  encerrar.textContent = "Encerrar";
+  sairDaqui.textContent = "Sair";
+  // o resumo vai numa linha só dele, embaixo dos botões (no celular não cabia
+  // ao lado deles e ficava cortado com "…")
+  const info = elemento("div", "familia-info"), status = elemento("small", "familia-status");
+  info.append(titulo);
+  barra.replaceChildren(info, chat, convidar, encerrar, sairDaqui, status);
+  return { titulo, chat, contador, encerrar, status };
 }
 
 // "3 jogadores · 1 terminou · um de cada vez · só dados do app" (quem foi
@@ -1235,7 +1255,8 @@ function atualizarEsperaDaSala() {
   // alguém pausou agora (eu estava jogando)
   if (!estavaPausada && pausadaAgora && jogandoSemPausa) {
     ultimoAviso = Date.now();
-    mostrarLegenda(["Partida pausada", `${juntarNomes(quemEstaFora().map(j => j.nome))} saiu. Continua quando todos voltarem.`]);
+    const fora = quemEstaFora().map(j => j.nome);
+    mostrarLegenda(["Partida pausada", `${juntarNomes(fora)} ${fora.length > 1 ? "saíram" : "saiu"}. Continua quando todos voltarem.`]);
   }
   estavaPausada = pausadaAgora;
   jogandoSemPausa = !!sessao && !!partida && !esperando;
@@ -1316,7 +1337,7 @@ async function comecarPartida() {
   if (jogadoresDe(partida).length < 2 && !await confirmar("Começar só com você?",
     "Ninguém mais entrou ainda. Quem entrar depois escolhe se joga as rodadas que perdeu na hora ou no final.", "Começar")) return;
   try {
-    await comLimite(update(ref(db, `partidas/${sessao.codigo}`), { iniciada: true }));
+    await comConexao(() => update(ref(db, `partidas/${sessao.codigo}`), { iniciada: true }));
     marcarHoraDaVez("comecouEm");
   } catch (e) {
     avisar(mensagemDeErro(e), "Não deu para começar");
@@ -1339,7 +1360,7 @@ async function encerrarPartida() {
   const faltam = jogadoresDe(partida).filter(j => !j.terminou && !dispensados[j.uid]).map(j => j.nome);
   if (!await confirmar("Encerrar a partida?",
     `O resultado aparece agora. Quem ainda não terminou (${faltam.join(", ")}) fica fora do pódio.`, "Encerrar")) return;
-  try { await update(ref(db, `partidas/${sessao.codigo}`), { encerrada: true }); }
+  try { await comConexao(() => update(ref(db, `partidas/${sessao.codigo}`), { encerrada: true })); }
   catch (e) { avisar(mensagemDeErro(e), "Não deu para encerrar"); }
 }
 
@@ -1557,9 +1578,22 @@ function anotarPedidoFeito(id, nome) {
   gravarJson(CHAVE_PEDIDOS_FEITOS, feitos);
 }
 
+// Com o dedo na tela, as listas esperam: refeitas no meio de um toque (um amigo
+// abriu o app, por exemplo), o botão sumia de baixo do dedo e o toque se perdia.
+let dedoDesde = 0, listasEsperando = false;
+document.addEventListener("pointerdown", () => { dedoDesde = Date.now(); }, { capture: true, passive: true });
+for (const tipo of ["pointerup", "pointercancel"]) {
+  document.addEventListener(tipo, () => setTimeout(() => { // (o toque só vale um instante depois de o dedo sair)
+    dedoDesde = 0;
+    if (listasEsperando) amizadesMudaram();
+  }, 50), { capture: true, passive: true });
+}
+
 // Mudou a lista ou chegou um pedido: o número no botão Amigos (pedidos de
 // amizade) e no Histórico (desafios para jogar), e a tela, se aberta.
 function amizadesMudaram() {
+  listasEsperando = Date.now() - dedoDesde < 3000;
+  if (listasEsperando) return;
   const contar = (seletor, n) => document.querySelectorAll(seletor).forEach(el => { el.textContent = n > 9 ? "9+" : n || ""; });
   contar(".amigos-contador", pedidosRecebidos().length);
   contar(".desafios-contador", desafiosParaJogar().length);
@@ -1724,7 +1758,7 @@ function mensagensDaSalaDe(uid) {
     .map(m => m.t.slice(0, 200));
 }
 
-// O "⋯" de cada pessoa (Amigos, chat): Bloquear (ou Desbloquear) e Denunciar.
+// O "⋯" de cada pessoa (Amigos, perfil): Bloquear (ou Desbloquear) e Denunciar.
 async function opcoesDaPessoa(id, nome, contexto = {}) {
   nome = nome || "Alguém";
   const bloqueado = ehBloqueado(id);
@@ -1733,29 +1767,29 @@ async function opcoesDaPessoa(id, nome, contexto = {}) {
     texto: bloqueado ? "Você bloqueou esta pessoa. Desbloqueando, ela volta a poder te pedir amizade."
       : "Bloquear: a pessoa sai dos seus amigos, não consegue mais te pedir amizade nem te convidar, e as mensagens dela somem do seu chat.\n" +
         "Denunciar: manda para quem cuida do YAM olhar (nome, foto ou mensagens ofensivas).",
-    sim: bloqueado ? "Desbloquear" : "Bloquear", outro: "Denunciar", nao: "Fechar", outroComoBotao: true
+    sim: bloqueado ? "Desbloquear" : "Bloquear", outro: "Denunciar", nao: "Fechar", outroComoBotao: true, semPrincipal: true
   });
   try {
     if (resposta === true && bloqueado) {
       await desbloquear(id);
       ultimoAviso = Date.now();
-      mostrarLegenda([`${nome} foi desbloqueado`, "Ele pode te pedir amizade de novo."]);
+      mostrarLegenda([`Você desbloqueou ${nome}`, "Essa pessoa pode te pedir amizade de novo."]);
     } else if (resposta === true) {
       if (!await confirmar(`Bloquear ${nome}?`, "Vocês deixam de ser amigos. Dá para desbloquear depois, em Amigos.", "Bloquear", true)) return;
       await bloquear(id, nome);
       ultimoAviso = Date.now();
-      mostrarLegenda([`${nome} foi bloqueado`, "Os pedidos, convites e mensagens dele não chegam mais para você."]);
+      mostrarLegenda([`Você bloqueou ${nome}`, "Os pedidos, convites e mensagens dessa pessoa não chegam mais para você."]);
     } else if (resposta === "outro") {
       const motivo = await perguntar({
         titulo: `Denunciar ${nome}`, texto: "O que está errado?",
-        sim: "Nome ou foto", outro: "Mensagens", nao: "Cancelar", outroComoBotao: true
+        sim: "Nome ou foto", outro: "Mensagens", nao: "Cancelar", outroComoBotao: true, semPrincipal: true
       });
       if (motivo !== true && motivo !== "outro") return;
       await denunciar(id, nome, motivo === true ? "nome-foto" : "mensagens", contexto);
       if (!ehBloqueado(id) && await confirmar("Denúncia enviada", `Obrigado por avisar. Quer bloquear ${nome} também?`, "Bloquear", true)) {
         await bloquear(id, nome);
         ultimoAviso = Date.now();
-        mostrarLegenda(["Denúncia enviada", `${nome} foi bloqueado.`]);
+        mostrarLegenda(["Denúncia enviada", `Você também bloqueou ${nome}.`]);
       } else {
         ultimoAviso = Date.now();
         mostrarLegenda(["Denúncia enviada", "Obrigado por avisar."]);
@@ -1899,7 +1933,8 @@ async function abrirAmigos() {
   const u = lerUsuario();
   $("amigos-meu-nome").textContent = u ? u.nome : "";
   $("amigos-eu").hidden = !u;
-  if (!u) { desenharAmigos("Para ter amigos, você precisa de um nome de usuário: coloque o seu nome em Mais e jogue uma partida em sala."); return; }
+  $("amigos-criar-nome").hidden = !!u;
+  if (!u) { desenharAmigos("Para ter amigos, você precisa de um nome de usuário."); return; }
   carregandoAmigos = true;
   desenharAmigos("Carregando…");
   try {
@@ -2379,11 +2414,16 @@ async function mostrarConvite() {
   }
 }
 
-// Entrar pelo convite: como "Entrar em sala", com o código já preenchido.
+// Entrar pelo convite (ou pelo link, já estando em outra sala): como "Entrar em
+// sala", com o código já preenchido.
 async function entrarPeloConvite(codigo) {
   if (sessao) {
-    if (sessao.codigo === codigo) return;
-    if (!await sairPerguntando({ paraOutra: true })) return;
+    if (sessao.codigo === codigo) {
+      ultimoAviso = Date.now();
+      mostrarLegenda([`Você já está na sala ${codigo}`, "É só continuar jogando."]);
+      return;
+    }
+    if (!await sairPerguntando({ paraOutra: true, sala: codigo })) return;
   }
   abrir("entrar");
   $("familia-codigo").value = codigo;
@@ -2415,38 +2455,41 @@ async function publicarAvisosDoConvite() {
   } catch { /* não é o dono do nome agora, ou sem conexão: tenta na próxima */ }
 }
 
-async function sairPerguntando({ paraOutra = false } = {}) {
-  const emAndamento = partida && !antesDeComecar() && !partida.revelada && !partida.encerrada;
+async function sairPerguntando({ paraOutra = false, sala = null } = {}) {
+  await comLimite(usuario(), 3000).catch(() => {}); // (o app acabou de abrir)
+  // sem conseguir ver a sala (sem internet), vale como partida andando: dá para guardar o lugar
+  const emAndamento = !partida || (!antesDeComecar() && !partida.revelada && !partida.encerrada);
   const eu = partida && partida.jogadores && partida.jogadores[minhaUid()];
+  const titulo = sala ? `Trocar para a sala ${sala}?` : null;
   if (emAndamento && eu && eu.terminou) {
     // já terminei: saio, mas meu resultado continua na sala (e no pódio)
-    if (!await confirmar("Sair da sala?", "Seu resultado fica no pódio.", "Sair")) return false;
-    await pausar();
+    if (!await confirmar(titulo || "Sair da sala?", "Seu resultado fica no pódio.", "Sair")) return false;
+    pausar();
   } else if (emAndamento) {
     const prazo = textoDoPrazo(prazoDaSala());
     const resposta = await perguntar({
-      titulo: "Sair da partida?",
-      texto: `Pausar: todos esperam você voltar${prazo ? ` (a sala fecha em ${prazo.replace(/^faltam? /, "")})` : ""}` +
+      titulo: titulo || "Sair da partida?",
+      texto: (sala ? `Você está na partida da sala ${sessao.codigo}.\n` : "") + `Pausar: todos esperam você voltar${prazo ? ` (a sala fecha em ${prazo.replace(/^faltam? /, "")})` : ""}` +
         (paraOutra ? ", e ela fica em pausa no seu histórico" : "") + ".\n" +
         "Desistir: os outros seguem sem você.",
       sim: "Pausar", nao: "Cancelar", outro: "Desistir da partida"
     });
     if (resposta === "outro") {
       if (!await confirmar("Desistir da partida?", "Você sai do resultado e não volta mais a esta partida. No \"você contra cada um\", conta como derrota.", "Desistir", true)) return false;
+      if (!sessao) return true; // (a sala fechou enquanto perguntava)
       const codigo = sessao.codigo;
       const contra = adversariosNaSala(partida, minhaUid());
-      await marcarDesistencia();
-      await sair();
+      sair(minhaDesistencia());
       marcarSalaDaTabela(null);
       desistiuDaSala(codigo, contra);
     } else if (resposta === true) {
-      await pausar();
+      pausar();
     } else return false;
   } else {
-    if (!await confirmar("Sair da sala?", paraOutra
+    if (!await confirmar(titulo || "Sair da sala?", paraOutra
       ? "Você sai da sala e fica fora do resultado dela."
       : "Sua tabela fica aqui, mas você sai do resultado da sala.", "Sair")) return false;
-    await sair();
+    sair();
     marcarSalaDaTabela(null); // a tabela deixa de ser da sala (fica sua, como sozinho)
   }
   return true;
@@ -2461,14 +2504,12 @@ function adversariosNaSala(p, uid) {
 
 // A sala guarda quem desistiu (desistiram/<uid>): no pódio, a pessoa aparece
 // como "desistiu" e quem terminou ganha dela no "você contra cada um".
-async function marcarDesistencia() {
+function minhaDesistencia() {
   const uid = minhaUid();
   const eu = partida && partida.jogadores && partida.jogadores[uid];
-  if (!sessao || !eu || typeof eu.nome !== "string") return;
-  try {
-    await comLimite(set(ref(db, `partidas/${sessao.codigo}/desistiram/${uid}`),
-      { nome: eu.nome, ...(typeof eu.id === "string" && eu.id ? { id: eu.id } : {}), em: serverTimestamp() }), 8000);
-  } catch { /* regras antigas ou sem conexão: sai mesmo assim */ }
+  if (!eu || typeof eu.nome !== "string") return [];
+  return [["set", `partidas/${sessao.codigo}/desistiram/${uid}`,
+    { nome: eu.nome, ...(typeof eu.id === "string" && eu.id ? { id: eu.id } : {}), em: serverTimestamp() }]];
 }
 
 async function confirmarSair() {
@@ -2477,26 +2518,16 @@ async function confirmarSair() {
 
 // Pausar: sai da sala mas guarda o lugar (fora: true). Enquanto alguém está fora,
 // ninguém joga; quando todos voltam, a partida segue de onde parou.
-async function pausar() {
+function pausar() {
   if (!sessao) return;
   const { codigo } = sessao;
   const uid = minhaUid();
-  const casas = casasMarcadas();
+  const casas = casasMarcadas(); // vai junto o que já marquei (se a vez ainda não tinha passado)
   // a tabela vai para o histórico (em pausa, com a sala): com nome de usuário, ela
   // sobe para a nuvem e dá para continuar de outro aparelho
   if (partidaTemValores(state)) salvarPartidaAtual();
-  await pararDeMarcarAberto();
-  pararDeEscutar();
-  guardarSessao(null);
-  partida = null;
-  reiniciarVez();
-  atualizarBarra();
-  fecharEspera();
-  if (uid) {
-    // vai junto o que já marquei (se a vez ainda não tinha passado)
-    try { await update(ref(db, `partidas/${codigo}/jogadores/${uid}`), { fora: true, aberto: false, visivel: false, casas, mesa: null }); }
-    catch { /* sem conexão: a sala não fica sabendo que pausei */ }
-  }
+  largarSala();
+  if (uid) avisarSaida([["update", `partidas/${codigo}/jogadores/${uid}`, { fora: true, aberto: false, visivel: false, casas, mesa: null }]]);
 }
 
 // Quem criou a sala segue sem quem não voltou: eles ficam fora do pódio (e da vez).
@@ -2511,7 +2542,7 @@ async function continuarSemQuemFalta() {
     mudar[`dispensados/${j.uid}`] = true;
     mudar[`pulos/${j.uid}`] = 100000; // na vez, nunca mais chega a vez de quem foi dispensado
   }
-  try { await update(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}`), mudar); }
+  try { await comConexao(() => update(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}`), mudar)); }
   catch (e) { avisar(mensagemDeErro(e), "Não deu para continuar"); }
 }
 
@@ -2555,13 +2586,15 @@ function fecharJanela() {
 
 // A partida em família começa com a tabela zerada.
 async function prepararTabela(codigo = null) {
-  if (!partidaTemValores(state)) return true;
+  const desafio = desafioDaTabela(); // (aberto, mesmo sem nada marcado: os dados dele não entram na sala)
+  if (!partidaTemValores(state) && !desafio) return true;
   // voltando para terminar a partida desta mesma sala: a tabela fica como está
   const daSala = salaDaTabela();
   if (codigo && daSala && daSala.codigo === codigo && !partidaCompleta()) return true;
-  if (!await confirmar("Começar com a tabela zerada?",
-    "Para jogar em sala, sua tabela começa zerada. A partida atual vai para o histórico.", "Continuar")) return false;
-  salvarPartidaAtual();
+  if (!await confirmar("Começar com a tabela zerada?", "Para jogar em sala, sua tabela começa zerada. " + (desafio
+    ? "O desafio de agora fica como desistência: não dá para voltar a ele."
+    : "A partida atual vai para o histórico."), "Continuar")) return false;
+  if (partidaTemValores(state)) salvarPartidaAtual();
   comecarNovaPartida();
   return true;
 }
@@ -2593,7 +2626,7 @@ async function acaoJanela(tipo = modoJanela) {
   document.querySelectorAll("#janela-familia button").forEach(b => { b.disabled = true; });
   try {
     const soDados = $("familia-so-dados-campo").checked;
-    if (tipo === "criar") localStorage.setItem(CHAVE_SO_DADOS, soDados ? "1" : "0");
+    if (tipo === "criar") gravarJson(CHAVE_SO_DADOS, soDados ? 1 : 0);
     if (tipo === "criar") await criar(nome, modoEscolhido, soDados);
     else await entrar(codigo, nome);
     definirNome(nome); // só depois de entrar (nome aceito na sala)
@@ -2607,7 +2640,7 @@ async function acaoJanela(tipo = modoJanela) {
         "Ele fica em Mais opções e vai junto no backup.", "Guarde seu código");
     } else if (tipo === "criar" && !antesDeComecar()) { // com sala de espera, ela mesma mostra o código
       ultimoAviso = Date.now();
-      mostrarLegenda(["Sala criada!", `Passe o código ${sessao.codigo} para os outros jogadores (botão Código).`]);
+      mostrarLegenda(["Sala criada!", `Passe o código ${sessao.codigo} para os outros jogadores (botão Convidar).`]);
     }
   } catch (e) {
     erro.textContent = e && e.cancelado ? "" : mensagemDeErro(e);
@@ -2771,6 +2804,7 @@ async function jogarDeNovo() {
   botao.disabled = true;
   botao.textContent = convite ? "Entrando…" : "Criando sala…";
   try {
+    await precisaDeConexao(); // (sem internet, o pódio continua aberto)
     // a partida que acabou já está no histórico: começa uma tabela nova
     if (partidaTemValores(state) && !entradaDaPartidaAtual()) salvarPartidaAtual();
     comecarNovaPartida();
@@ -2788,7 +2822,7 @@ async function jogarDeNovo() {
       ultimoAviso = Date.now();
       mostrarLegenda(["Revanche criada!", convidados.length
         ? `${juntarNomes(convidados)} ${convidados.length === 1 ? "recebeu" : "receberam"} convite. Quem ainda está no pódio vê o botão para entrar; para os outros, passe o código ${codigo}.`
-        : `Quem ainda está no pódio vê o botão para entrar. Para os outros, passe o código ${codigo} (botão Código).`]);
+        : `Quem ainda está no pódio vê o botão para entrar. Para os outros, passe o código ${codigo} (botão Convidar).`]);
     }
   } catch (e) {
     ultimoAviso = Date.now();
@@ -2843,7 +2877,7 @@ let rolagemVista = null;      // { uid, jogada }: a última rolagem de quem est�
 
 function escolherModo(modo) {
   modoEscolhido = modo === "vez" ? "vez" : "livre";
-  localStorage.setItem(CHAVE_MODO, modoEscolhido);
+  try { localStorage.setItem(CHAVE_MODO, modoEscolhido); } catch {}
   document.querySelectorAll("#familia-modo button").forEach(b => {
     b.setAttribute("aria-checked", String(b.dataset.modo === modoEscolhido));
   });
@@ -2927,7 +2961,8 @@ function porQueNaoPode() {
       : ["A partida ainda não começou", `Espere ${nomeDe(partida.criador)} tocar em Começar.`];
   }
   if (pausada()) {
-    return ["Partida pausada", `Esperando ${juntarNomes(quemEstaFora().map(j => j.nome))} voltar.`];
+    const fora = quemEstaFora().map(j => j.nome);
+    return ["Partida pausada", `Esperando ${juntarNomes(fora)} ${fora.length > 1 ? "voltarem" : "voltar"}.`];
   }
   if (esperandoPassar()) return ["Você já jogou", "A vez está passando para o próximo. Para trocar, use Desfazer."];
   return ["Não é a sua vez", `Agora é a vez de ${nomeDe(daVez())}. Avisamos quando chegar a sua.`];
@@ -3114,10 +3149,10 @@ function marcarAberto() {
   update(caminho, { aberto }).catch(() => { abertoGravado = null; });
 }
 
-async function pararDeMarcarAberto() {
+function pararDeMarcarAberto() {
   if (!sessao || !auth.currentUser) return;
   abertoGravado = null;
-  try { await onDisconnect(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}`)).cancel(); } catch {}
+  onDisconnect(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}`)).cancel().catch(() => {});
 }
 
 // Está com o app aberto agora? (eu: sempre)
@@ -3199,7 +3234,7 @@ async function pularVez(uid, jaConfirmou = false) {
     `A vez passa para o próximo, e ${nome} joga essa vez no final da partida.`, "Pular")) return;
   if (daVez() !== uid) return; // a vez mudou enquanto perguntava
   try {
-    const r = await runTransaction(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}/pulos/${uid}`), n => (n || 0) + 1);
+    const r = await comConexao(() => runTransaction(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}/pulos/${uid}`), n => (n || 0) + 1));
     marcarHoraDaVez("pulouEm");
     avisarProximo(`${nomeJogador} pulou a vez de ${nome}.`);
     // por alguns segundos dá para desfazer (tocou sem querer), se ninguém jogou ainda
@@ -3253,8 +3288,8 @@ async function desfazerPulo(pulo) {
     return;
   }
   try {
-    const r = await runTransaction(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}/pulos/${pulo.uid}`),
-      n => (n === pulo.n ? Math.max(0, n - 1) : undefined));
+    const r = await comConexao(() => runTransaction(ref(db, `partidas/${sessao.codigo}/jogadores/${minhaUid()}/pulos/${pulo.uid}`),
+      n => (n === pulo.n ? Math.max(0, n - 1) : undefined)));
     if (!r.committed) { avisar("O pulo mudou enquanto desfazia.", "Não deu para desfazer"); return; }
     marcarHoraDaVez("pulouEm");
     ultimoAviso = Date.now();
@@ -3415,6 +3450,7 @@ function atualizarBarraVez() {
   $("vez-reagir").hidden = jogadoresDe(partida).length < 2; // reagir: só com mais alguém na sala
   const uid = minhaUid();
   const vez = daVez();
+  const curto = nome => nomeCurto(nome, jogadoresDe(partida).map(j => j.nome || ""));
   const quem = $("vez-quem"), dados = $("vez-dados"), acao = $("vez-acao");
   const passando = esperandoPassar();
   barra.classList.toggle("minha", vez === uid && !passando);
@@ -3427,7 +3463,7 @@ function atualizarBarraVez() {
   if (passando) {
     // quem vem depois de mim
     const simulado = jogadoresDe(partida).map(j => (j.uid === uid ? { ...j, casas: casasMarcadas() } : j));
-    quem.textContent = `Passando a vez para ${nomeDe(vezDaSala(simulado, pulosDe(partida))) || "o próximo"}…`;
+    quem.textContent = `Passando a vez para ${curto(nomeDe(vezDaSala(simulado, pulosDe(partida)))) || "o próximo"}…`;
     acao.hidden = false;
     rotular(acao, "desfazer", "Desfazer");
     acao.onclick = () => desfazer();
@@ -3437,13 +3473,15 @@ function atualizarBarraVez() {
     rolagemVista = { uid: vez, jogada: 0 };
   } else {
     const j = partida.jogadores[vez];
-    quem.textContent = `Vez de ${nomeDe(vez)}`;
+    const nomeDaVez = elemento("span", "vez-nome");
+    nomeDaVez.append(elemento("span", "vez-de", "Vez de "), curto(nomeDe(vez)));
+    quem.replaceChildren(nomeDaVez);
     const extraDaVez = noFinal()[vez];
     if (extraDaVez && jogadoresDe(partida).filter(o => !o.terminou && !dispensadosDe(partida)[o.uid]).length === 1) {
-      quem.textContent += " · a vez que foi pulada"; // os outros já terminaram: é a vez que ficou para o final
+      nomeDaVez.append(" · a vez que foi pulada"); // os outros já terminaram: é a vez que ficou para o final
     }
     if (j && j.mesa && j.mesa.jogada > 0 && Array.isArray(j.mesa.valores)) {
-      quem.textContent += ` · ${j.mesa.jogada}ª jogada`;
+      quem.append(elemento("span", "vez-jogada", ` · ${j.mesa.jogada}ª jogada`)); // (se faltar espaço, corta o nome, não isto)
       const segurados = j.mesa.segurados || [];
       dados.innerHTML = j.mesa.valores.map((f, i) => dadoMini(f, !!segurados[i])).join("");
       pintarDadosDoOutro(dados, j.corDados); // na cor de dados que a pessoa escolheu
@@ -3468,7 +3506,7 @@ function atualizarBarraVez() {
   const ultima = jogadoresDe(partida).filter(j => j.ultima && j.ultima.key)
     .sort((a, b) => (b.ultima.em || 0) - (a.ultima.em || 0))[0];
   $("vez-ultima").textContent = ultima
-    ? textoDaJogada(ultima.uid === uid ? "Você" : ultima.nome, ultima.ultima.key, ultima.ultima.valor)
+    ? textoDaJogada(ultima.uid === uid ? "Você" : curto(ultima.nome), ultima.ultima.key, ultima.ultima.valor, true)
     : (vez === uid ? "Você começa." : "Ninguém jogou ainda.");
 }
 
@@ -3629,45 +3667,62 @@ function fecharChat() {
   $("chat-texto").blur();
 }
 
+// "14:05" (ou "22/12 14:05", se não é de hoje)
+function horaDaMensagem(em) {
+  const d = new Date(em);
+  const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return diaDe(d) === diaDe(new Date()) ? hora : `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hora}`;
+}
+
 function desenharChat(paraOFim = false) {
   const lista = $("chat-lista");
   const noFim = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 60;
-  const ms = mensagensDaSala();
-  const eu = minhaUid();
-  lista.innerHTML = "";
+  const ms = mensagensDaSala().slice(-150);
   if (!ms.length) {
-    const vazio = document.createElement("li");
-    vazio.className = "chat-vazio";
-    vazio.textContent = "Nenhuma mensagem ainda. Diga oi!";
-    lista.appendChild(vazio);
+    lista.replaceChildren(elemento("li", "chat-vazio", "Nenhuma mensagem ainda. Diga oi!"));
     return;
   }
-  const ultimas = ms.slice(-150);
-  ultimas.forEach((m, i) => {
-    const minha = m.uid === eu;
-    const j = partida && partida.jogadores && partida.jogadores[m.uid];
-    const li = document.createElement("li");
-    li.className = `chat-msg${minha ? " eu" : ""}${m.emoji ? " so-emoji" : ""}`;
-    const texto = m.emoji || m.texto;
-    li.setAttribute("aria-label", `${minha ? "Você" : m.nome}: ${texto}`);
-    li.title = minha ? "Você" : m.nome;
-    // a bolinha (foto ou inicial) ao lado do balão; em mensagens seguidas da
-    // mesma pessoa, só na última
-    const bolinha = avatar(m.nome || "?", minha ? mesaAtual() : j && j.corMesa, "avatar", minha ? "eu" : j && j.id);
-    const proxima = ultimas[i + 1];
-    if (proxima && proxima.uid === m.uid) bolinha.classList.add("repetida");
-    const balao = document.createElement("span");
-    balao.className = "chat-balao";
-    balao.textContent = texto;
-    li.append(bolinha, balao);
-    if (!minha && m.id) {
-      li.classList.add("tocavel");
-      li.title = `${m.nome} · toque para bloquear ou denunciar`;
-      li.onclick = () => opcoesDaPessoa(m.id, m.nome, { sala: sessao && sessao.codigo, uid: m.uid });
-    }
-    lista.appendChild(li);
+  // só refaz as linhas que mudaram: assim o toque numa mensagem não se perde
+  // quando chega outra
+  const linhas = [...lista.children];
+  ms.forEach((m, i) => {
+    const jogador = partida && partida.jogadores && partida.jogadores[m.uid];
+    const linha = {
+      m, cor: m.uid === minhaUid() ? mesaAtual() : (jogador && jogador.corMesa) || null,
+      primeira: !ms[i - 1] || ms[i - 1].uid !== m.uid, // em mensagens seguidas da mesma pessoa, o nome vai só na primeira…
+      ultima: !ms[i + 1] || ms[i + 1].uid !== m.uid, //   …e a bolinha, só na última
+      hora: horaDaMensagem(m.em)
+    };
+    const jeito = JSON.stringify(linha);
+    if (linhas[i] && linhas[i].dataset.jeito === jeito) return;
+    const li = linhaDoChat(linha);
+    li.dataset.jeito = jeito;
+    if (linhas[i]) linhas[i].replaceWith(li);
+    else lista.appendChild(li);
   });
+  linhas.slice(ms.length).forEach(li => li.remove());
   if (paraOFim || noFim) lista.scrollTop = lista.scrollHeight;
+}
+
+// Uma mensagem: a bolinha (foto ou inicial) ao lado do balão, com o nome em cima
+// (nas dos outros) e a hora. Tocar na mensagem de alguém abre o perfil da pessoa.
+function linhaDoChat({ m, cor, primeira, ultima, hora }) {
+  const minha = m.uid === minhaUid();
+  const texto = m.emoji || m.texto;
+  const li = elemento("li", `chat-msg${minha ? " eu" : ""}${m.emoji ? " so-emoji" : ""}`);
+  li.setAttribute("aria-label", `${minha ? "Você" : m.nome}, ${hora}: ${texto}`);
+  const bolinha = avatar(m.nome || "?", cor, "avatar", minha ? "eu" : m.id);
+  if (!ultima) bolinha.classList.add("repetida");
+  const balao = elemento("span", "chat-balao");
+  if (!minha && primeira) balao.append(elemento("strong", "chat-nome", m.nome));
+  balao.append(elemento("span", "chat-texto", texto), elemento("small", "chat-hora", hora));
+  li.append(bolinha, balao);
+  if (!minha && m.id) {
+    li.classList.add("tocavel");
+    li.title = `Ver o perfil de ${m.nome}`;
+    li.onclick = () => abrirPerfil(m.id, m.nome, { sala: sessao && sessao.codigo, uid: m.uid });
+  }
+  return li;
 }
 
 function gravarMensagem(m) {
@@ -3699,7 +3754,7 @@ function verMensagens() {
     novas.forEach(m => mensagensVistas.add(m.chave));
     const deOutros = novas.filter(m => m.uid !== minhaUid() && m.texto);
     if (deOutros.length && !chatAberto && document.visibilityState !== "hidden") {
-      deOutros.slice(-3).forEach((m, i) => setTimeout(() => mostrarMensagemNaTela(m.texto, m.nome, m.uid), i * 700));
+      deOutros.slice(-3).forEach(m => mostrarMensagemNaTela(m.texto, m.nome, m.uid));
     }
   }
   if (chatAberto) { desenharChat(); marcarLidas(); }
@@ -3751,30 +3806,40 @@ function mostrarReacao(emoji, nome, uid = null) {
   setTimeout(() => el.remove(), 2800);
   tocar(jeito === "festa" ? "festaReacao" : jeito === "natal" ? "hohoho" : jeito || "reacao");
   // 🎉 (e o 🎅): chove confete enquanto continuarem mandando
-  if ((jeito === "festa" || jeito === "natal") && !matchMedia("(prefers-reduced-motion: reduce)").matches) chuvaDeConfete();
+  if ((jeito === "festa" || jeito === "natal") && !menosMovimento()) chuvaDeConfete();
 }
 
-// Mensagem do chat subindo na tela, como as reações (com o chat fechado), com a
-// bolinha de quem mandou (foto ou inicial) do lado.
+// Mensagem do chat subindo na tela, como as reações (com o chat fechado), num
+// balão e com a bolinha de quem mandou (foto ou inicial) do lado. Sobem em fila:
+// a próxima só sai quando a de cima já deu lugar, para uma não cobrir a outra.
+const SUBIDA_POR_SEGUNDO = 50; // px (todas na mesma velocidade)
+const FILA_DE_MENSAGENS = 8000; // ms: com mais espera que isso, a mensagem fica só no chat
+let proximaMensagemEm = 0;
+
 function mostrarMensagemNaTela(texto, nome, uid = null) {
   const area = $("reacoes-voando");
-  if (!area) return;
-  const el = document.createElement("div");
-  el.className = "reacao reacao-mensagem";
-  el.style.setProperty("--x", `${Math.round((Math.random() - 0.5) * 60)}px`);
-  el.style.setProperty("--deriva", `${Math.round((Math.random() - 0.5) * 30)}px`);
-  const balao = document.createElement("span");
-  balao.className = "reacao-texto";
-  balao.textContent = texto.length > 120 ? `${texto.slice(0, 117)}…` : texto;
-  const bolinha = bolinhaDeQuemMandou(nome, uid);
-  const linha = document.createElement("span");
-  linha.className = "reacao-linha";
-  linha.append(bolinha, balao);
+  const espera = Math.max(0, proximaMensagemEm - Date.now());
+  if (!area || espera > FILA_DE_MENSAGENS) return;
+  const el = elemento("div", "reacao reacao-mensagem");
+  const linha = elemento("span", "reacao-linha"), balao = elemento("span", "reacao-balao");
+  balao.append(elemento("span", "reacao-texto", texto.length > 120 ? `${texto.slice(0, 117)}…` : texto));
+  linha.append(bolinhaDeQuemMandou(nome, uid), balao);
   el.setAttribute("aria-label", `${nome}: ${texto}`);
   el.append(linha);
   area.appendChild(el);
-  setTimeout(() => el.remove(), 3500);
-  tocar("reacao");
+  // quanto mais texto, mais tempo na tela
+  const dura = 3400 + Math.min(texto.length, 120) * 25;
+  const parada = menosMovimento(); // (não sobe: a próxima espera esta sumir)
+  proximaMensagemEm = Date.now() + espera + (parada ? dura : (1000 * ((el.offsetHeight || 40) + 10)) / SUBIDA_POR_SEGUNDO);
+  const folga = Math.max(0, (area.clientWidth - el.offsetWidth) / 2 - 8) || 0; // (sem sair pelos lados)
+  const lado = Math.round((Math.random() - 0.5) * 2 * Math.min(30, folga));
+  el.style.setProperty("--x", `${lado}px`);
+  el.style.setProperty("--deriva", `${-lado}px`);
+  el.style.setProperty("--sobe", `${-Math.round((SUBIDA_POR_SEGUNDO * dura) / 1000)}px`);
+  el.style.animationDuration = `${dura}ms`;
+  el.style.animationDelay = `${espera}ms`;
+  setTimeout(() => tocar("reacao"), espera);
+  setTimeout(() => el.remove(), espera + dura + 100);
 }
 
 // ---------- ligação com o resto do app ----------
@@ -3880,6 +3945,7 @@ async function criarDesafio(pessoas) {
   if (!pessoas.length) throw new Error("Escolha quem desafiar.");
   const u = await prepararAmizade();
   if (!await prepararParaDesafio()) return null; // (a partida de agora vai para o histórico)
+  await precisaDeConexao(); // (caiu durante a pergunta: nem manda, senão o desafio chegaria sozinho depois)
   const semente = crypto.getRandomValues(new Uint32Array(1))[0];
   const codigo = novoCodigoDeDesafio();
   const desafio = { de: u.id, nome: u.nome, semente, em: serverTimestamp(),
@@ -3908,10 +3974,19 @@ const ehRecusa = e => !!(e && /permission/i.test(String(e.code || e.message)));
 // Marca no banco que esta pessoa começou o desafio. Se já tinha começado (em
 // outro aparelho), não deixa começar de novo: daria para ver os dados num e
 // jogar no outro sabendo o que vem.
+// Com a internet lenta, a marca pode passar do limite e chegar depois: a próxima
+// tentativa espera por ela mesma, em vez de achar que foi outro aparelho.
+const marcasDeComeco = new Map(); // codigo -> a marca que este aparelho mandou
 async function marcarQueComecou(codigo, id) {
-  const caminho = ref(db, `desafios/${codigo}/comecou/${id}`);
+  if (!marcasDeComeco.has(codigo)) {
+    await precisaDeConexao(); // (sem internet, nem manda)
+    guardarDesafio(codigo, { comecando: true });
+    const marca = set(ref(db, `desafios/${codigo}/comecou/${id}`), serverTimestamp());
+    marcasDeComeco.set(codigo, marca);
+    marca.catch(() => { marcasDeComeco.delete(codigo); guardarDesafio(codigo, { comecando: false }); });
+  }
   try {
-    await comLimite(set(caminho, serverTimestamp()));
+    await comLimite(marcasDeComeco.get(codigo));
   } catch (e) {
     if (!ehRecusa(e)) throw e;
     // recusou: ou já começou, ou o banco ainda não conhece a marca (aí segue)
@@ -3966,19 +4041,17 @@ async function comecarDesafioRecebido(codigo) {
     throw new Error("Você já jogou esse desafio.");
   }
   // começou neste aparelho, mas parou antes de a tabela abrir (sem ver dado nenhum): pode seguir
-  const recomecando = !!(local && local.comecando);
-  if (d.comecou && d.comecou[u.id] && !recomecando) {
+  const marcado = !!(d.comecou && d.comecou[u.id]);
+  if (marcado && !(local && local.comecando)) {
     await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
     throw new Error(JA_COMECOU);
   }
   const nomeDe = nomesDosAmigos[d.de] || d.nome || "";
   if (!await prepararParaDesafio()) return false;
   guardarDesafio(codigo, { semente: d.semente, deId: d.de, nomeDe, contra: [{ id: d.de, nome: nomeDe }], meu: false,
-    em: typeof d.em === "number" ? d.em : Date.now(), comecando: true });
-  if (!recomecando) {
-    try { await marcarQueComecou(codigo, u.id); }
-    catch (e) { guardarDesafio(codigo, { comecando: false }); throw e; }
-  }
+    em: typeof d.em === "number" ? d.em : Date.now() });
+  // (com a deste aparelho ainda a caminho, a que está lá pode ser de outro: espera a resposta)
+  if (!marcado || marcasDeComeco.has(codigo)) await marcarQueComecou(codigo, u.id);
   iniciarDesafio({ codigo, semente: d.semente, contra: [nomeDe], dados: d.dados === 2 ? 2 : undefined });
   guardarDesafio(codigo, { jogado: true });
   delete desafiosRecebidosAgora[codigo];
@@ -3986,6 +4059,32 @@ async function comecarDesafioRecebido(codigo) {
   amizadesMudaram();
   return true;
 }
+
+// Recusar um desafio que chegou: no banco, é uma desistência de quem nem começou
+// (por isso não precisa de regra nova). Quem desafiou vê "recusou", e não conta
+// como derrota (ver quemRecusou).
+async function recusarDesafio(codigo, nome) {
+  if (!await confirmar(`Recusar o desafio de ${nome || "quem te chamou"}?`,
+    "A pessoa fica sabendo, e não dá para jogar esse desafio depois. Não conta como derrota.", "Recusar", true)) return false;
+  const u = await prepararAmizade();
+  await precisaDeConexao();
+  try {
+    await comLimite(set(ref(db, `desafios/${codigo}/resultados/${u.id}`), { nome: u.nome, total: 0, desistiu: true, em: serverTimestamp() }));
+  } catch (e) {
+    if (!ehRecusa(e)) throw e; // (já tinha resultado, ou o desafio não existe mais: só sai da lista)
+  }
+  delete desafiosRecebidosAgora[codigo];
+  await remove(ref(db, `desafiosRecebidos/${u.id}/${codigo}`)).catch(() => {});
+  amizadesMudaram();
+  return true;
+}
+
+// Desistiu sem ter começado: recusou. (Os desafios de antes não anotavam quem
+// começou: neles, é desistência.)
+const quemRecusou = (d, id) => {
+  const r = d && d.resultados && d.resultados[id];
+  return !!(r && r.desistiu && d.comecou && !d.comecou[id]);
+};
 
 // A partida do desafio acabou (ou a pessoa desistiu): o resultado vai para o
 // banco (sem internet, fica guardado e vai depois).
@@ -4036,6 +4135,10 @@ async function enviarResultadosDosDesafios() {
   }
 }
 
+// { <id>: { total, desistiu?, recusou? } }
+const resultadosDe = d => Object.fromEntries(Object.entries((d && d.resultados) || {})
+  .map(([id, r]) => [id, quemRecusou(d, id) ? { ...r, recusou: true } : r]));
+
 // Os resultados de um desafio (lidos do banco; guardados para desenhar).
 async function lerResultadosDoDesafio(codigo) {
   try {
@@ -4046,7 +4149,7 @@ async function lerResultadosDoDesafio(codigo) {
       if (meusDesafios()[codigo]) { esquecerDesafio(codigo); amizadesMudaram(); }
       return null;
     }
-    resultadosDosDesafios[codigo] = d.resultados || {};
+    resultadosDosDesafios[codigo] = resultadosDe(d);
     return resultadosDosDesafios[codigo];
   } catch { return resultadosDosDesafios[codigo]; }
 }
@@ -4063,7 +4166,7 @@ function placarDoDesafio(codigo) {
     desistiu: !!((d.resultado && d.resultado.desistiu) || (resultados[eu] && resultados[eu].desistiu)) }];
   for (const p of pessoas) {
     const r = resultados[p.id];
-    linhas.push({ nome: nomesDosAmigos[p.id] || p.nome || "Alguém", id: p.id, total: r ? r.total : null, desistiu: !!(r && r.desistiu) });
+    linhas.push({ nome: nomesDosAmigos[p.id] || p.nome || "Alguém", id: p.id, total: r ? r.total : null, desistiu: !!(r && r.desistiu), recusou: !!(r && r.recusou) });
   }
   return linhas;
 }
@@ -4072,7 +4175,8 @@ function placarDoDesafio(codigo) {
 function textoDoDesafio(codigo) {
   const [eu, ...outros] = placarDoDesafio(codigo);
   if (!eu) return "";
-  const partes = outros.map(o => o.total === null ? `${o.nome} ainda não jogou`
+  const partes = outros.map(o => o.recusou ? `${o.nome} recusou`
+    : o.total === null ? `${o.nome} ainda não jogou`
     : eu.total === null ? `${o.nome} já jogou` // (o resultado só aparece depois que você termina)
     : `${eu.total} × ${o.total} ${o.nome}${o.desistiu ? " (desistiu)" : ""}`);
   return partes.join(" · ");
@@ -4100,11 +4204,12 @@ async function mostrarDesafioRecebido() {
     const resposta = await perguntar({
       titulo: `${d.nome} te desafiou`,
       texto: "Uma partida com os mesmos dados: quem fizer mais pontos ganha. Dá para jogar agora ou quando quiser, no Histórico.",
-      sim: "Jogar agora", nao: "Depois"
+      sim: "Jogar agora", nao: "Depois", outro: "Recusar"
     });
     if (resposta === false && !$("janela-pergunta").hidden) { setTimeout(mostrarDesafioRecebido, 4000); return; }
     try { localStorage.setItem(CHAVE_DESAFIOS_VISTOS, JSON.stringify({ ...desafiosVistos(), [codigo]: true })); } catch {}
     if (resposta === true) await jogarDesafio(codigo);
+    else if (resposta === "outro") await recusarDesafio(codigo, d.nome);
   } catch (e) {
     avisar(mensagemDeErro(e), "Não deu para jogar o desafio");
   } finally {
@@ -4145,10 +4250,15 @@ function desenharDesafiosParaJogar() {
   const lista = $("lista-desafios");
   lista.innerHTML = "";
   for (const [codigo, d] of desafiosParaJogar()) {
-    const li = linhaDePessoa(d.deId, nomesDosAmigos[d.deId] || d.nome, "te desafiou");
-    li.appendChild(botaoDePessoa("Jogar", "principal", async () => {
-      try { await jogarDesafio(codigo); } catch (e) { avisar(mensagemDeErro(e), "Não deu para jogar o desafio"); }
-    }, `Jogar o desafio de ${d.nome}`));
+    const nome = nomesDosAmigos[d.deId] || d.nome;
+    const li = linhaDePessoa(d.deId, nome, "te desafiou");
+    const botoes = elemento("span", "botoes-amigo");
+    botoes.append(
+      botaoDePessoa("Recusar", "link", () => recusarDesafio(codigo, nome), `Recusar o desafio de ${nome}`),
+      botaoDePessoa("Jogar", "principal", async () => {
+        try { await jogarDesafio(codigo); } catch (e) { avisar(mensagemDeErro(e), "Não deu para jogar o desafio"); }
+      }, `Jogar o desafio de ${nome}`));
+    li.appendChild(botoes);
     lista.appendChild(li);
   }
   caixa.hidden = !lista.childElementCount;
@@ -4189,15 +4299,16 @@ function montarPodioDoDesafio(d, partida, codigo) {
     if (r && !r.desistiu && typeof r.total === "number") {
       terminaram.push({ nome, total: valores ? calcularTotais(valores).geral : r.total, id, ...(valores ? { valores } : {}) });
     } else {
-      naoTerminaram.push({ nome, id, ...(r || largou(id) ? { desistiu: true } : { falta: true }) });
+      naoTerminaram.push({ nome, id, ...(quemRecusou(d, id) ? { recusou: true } : r || largou(id) ? { desistiu: true } : { falta: true }) });
     }
   }
   terminaram.sort((a, b) => b.total - a.total);
   for (const j of terminaram) j.posicao = 1 + terminaram.filter(o => o.total > j.total).length;
   const euNoPodio = terminaram.find(j => j.eu);
+  const sozinho = terminaram.length === 1 && naoTerminaram.every(j => j.recusou); // (todos recusaram: não tem colocação)
   return {
     podio: { titulo: tituloDoPodio(terminaram.filter(j => j.posicao === 1).map(j => j.nome)), terminaram, naoTerminaram },
-    posicao: euNoPodio ? euNoPodio.posicao : null,
+    posicao: euNoPodio && !sozinho ? euNoPodio.posicao : null,
     jogadores: ids.length,
     // todos jogaram (ou desistiram), ou o prazo acabou: ninguém mais joga
     fechado: !naoTerminaram.some(j => j.falta) || (typeof d.em === "number" && Date.now() - d.em > PRAZO_DESAFIO)
@@ -4219,7 +4330,7 @@ async function atualizarDesafiosDoHistorico(forcar = false) {
     let d;
     try { d = (await comLimite(lerDoBanco(`desafios/${codigo}`), 8000)).val(); }
     catch { delete desafiosLidosEm[codigo]; continue; } // sem internet: tenta na próxima vez
-    resultadosDosDesafios[codigo] = d ? d.resultados || {} : null;
+    resultadosDosDesafios[codigo] = d ? resultadosDe(d) : null;
     if (!d && meusDesafios()[codigo]) esquecerDesafio(codigo);
     const partida = historico.find(h => h.id === p.id); // (o histórico pode ter mudado enquanto lia)
     if (!partida || !partida.desafio) continue;
@@ -4249,7 +4360,8 @@ async function abrirDesafiar() {
   $("desafiar-busca").value = "";
   janela.hidden = false;
   const u = lerUsuario();
-  if (!u) { desenharDesafiar("Para desafiar, você precisa de um nome de usuário: coloque o seu nome em Mais."); return; }
+  $("desafiar-criar-nome").hidden = !!u;
+  if (!u) { desenharDesafiar("Para desafiar, você precisa de um nome de usuário."); return; }
   desenharDesafiar("Carregando seus amigos…");
   try {
     await usuario();
@@ -4317,7 +4429,8 @@ function desenharDesafiar(mensagem = "") {
 // ---------- perfil do amigo ----------
 // Toque no amigo: recorde, melhor do mês, o placar de vocês dois (das partidas
 // em sala e dos desafios do histórico), e o botão de desafiar.
-async function abrirPerfil(id, nome) {
+// contexto (do chat): { sala, uid }, para a denúncia levar as mensagens.
+async function abrirPerfil(id, nome, contexto = {}) {
   id = identidadeReal(id);
   const janela = $("janela-perfil");
   if (!janela) return;
@@ -4344,9 +4457,32 @@ async function abrirPerfil(id, nome) {
     c ? `${c.partidas} ${c.partidas === 1 ? "partida" : "partidas"}${c.empates ? `, ${c.empates} ${c.empates === 1 ? "empate" : "empates"}` : ""}` : "ainda não jogaram");
   item("Desafios", nosDesafios ? `${nosDesafios.vitorias} × ${nosDesafios.derrotas}` : "—",
     nosDesafios ? `${nosDesafios.partidas} ${nosDesafios.partidas === 1 ? "desafio" : "desafios"}${nosDesafios.empates ? `, ${nosDesafios.empates} ${nosDesafios.empates === 1 ? "empate" : "empates"}` : ""}` : "nenhum terminado");
-  $("perfil-desafiar").onclick = () => { fecharPerfil(); desafiar(id, nome); };
   // desfazer a amizade (só de quem é amigo; a chave pode ser a identidade de antes)
   const chaveDoAmigo = Object.keys(amigosAgora || {}).find(k => identidadeReal(k) === id);
+  // desafiar é entre amigos, e não no meio de uma sala (o desafio usa a mesma tabela)
+  const podeDesafiar = !!chaveDoAmigo && !sessao;
+  $("perfil-desafiar").hidden = $("perfil-dica").hidden = !podeDesafiar;
+  $("perfil-desafiar").onclick = () => { fecharPerfil(); desafiar(id, nome); };
+  // quem ainda não é amigo (alguém da sala): dá para pedir amizade daqui
+  const pedido = pedidosFeitos().some(([k]) => identidadeReal(k) === id);
+  const adicionar = $("perfil-adicionar");
+  adicionar.hidden = !!chaveDoAmigo || ehBloqueado(id) || !lerUsuario();
+  adicionar.disabled = pedido;
+  adicionar.textContent = pedido ? "Pedido enviado" : "Adicionar aos amigos";
+  adicionar.onclick = async () => {
+    adicionar.disabled = true;
+    try {
+      const r = await pedirAmizade(id, nome);
+      fecharPerfil();
+      ultimoAviso = Date.now();
+      mostrarLegenda(r === "amigos" ? [`Você e ${nome} agora são amigos`, "Um pode convidar o outro para a sala."]
+        : ["Pedido enviado", `Quando ${nome} aceitar, vocês viram amigos.`]);
+    } catch (e) {
+      adicionar.disabled = false;
+      avisar(mensagemDeErro(e), "Não deu");
+    }
+    amizadesMudaram();
+  };
   $("perfil-desfazer").hidden = !chaveDoAmigo;
   $("perfil-desfazer").onclick = async () => {
     if (!await confirmar(`Desfazer a amizade com ${nome}?`,
@@ -4355,18 +4491,19 @@ async function abrirPerfil(id, nome) {
     try { await desfazerAmizade(chaveDoAmigo); } catch (e) { avisar(mensagemDeErro(e), "Não deu"); }
     amizadesMudaram();
   };
-  $("perfil-mais").onclick = () => { fecharPerfil(); opcoesDaPessoa(id, nome); };
+  $("perfil-mais").onclick = () => { fecharPerfil(); opcoesDaPessoa(id, nome, contexto); };
   janela.hidden = false;
-  // o recorde vem do ranking (pela chave do nome de usuário)
+  // o recorde vem do ranking (pela chave do nome de usuário); se demorar e outro
+  // perfil já estiver aberto, não cai no lugar errado
+  const [recorde, mes] = numeros.querySelectorAll("li strong");
   try {
     const ident = (await comLimite(lerDoBanco(`identidades/${id}`), 8000)).val();
     const r = ident && typeof ident.chave === "string" ? (await comLimite(lerDoBanco(`ranking/${ident.chave}`), 8000)).val() : null;
-    const [recorde, mes] = numeros.querySelectorAll("li strong");
-    const mesAtual = new Date().toISOString().slice(0, 7);
+    const mesAtual = mesDe(new Date());
     recorde.textContent = r && r.soSala === true && typeof r.total === "number" ? String(r.total) : "—";
     mes.textContent = r && r.mes === mesAtual && typeof r.totalMes === "number" ? String(r.totalMes) : "—";
   } catch {
-    numeros.querySelectorAll("li strong").forEach(s => { if (s.textContent === "…") s.textContent = "—"; });
+    recorde.textContent = mes.textContent = "—";
   }
 }
 
@@ -4383,12 +4520,13 @@ window.familia = {
   rodadasQueFaltam, abrirConvites, fecharConvites, filtrarConvites, nomesDaSala, lerNomesDaSala,
   abrirAmigos, adicionarAmigo, amizadesMudaram, convidarOnline, excluirConta, opcoesDaPessoa,
   criarDesafio, jogarDesafio, resultadoDoDesafio, abrirDesafiar, fecharDesafiar, desenharDesafiar, desafiar, lerResultadosDoDesafio, textoDoDesafio, abrirPerfil, fecharPerfil,
-  desenharDesafiosParaJogar, atualizarDesafiosDoHistorico,
+  desenharDesafiosParaJogar, atualizarDesafiosDoHistorico, entrarPeloConvite,
   emailDaConta, cadastrarEmail, entrarComEmail, esqueciASenha,
   emailConfirmado, mandarConfirmacao, conferirEmail, trocarEmail,
   jogadoresNaSala: () => (partida ? jogadoresDe(partida).filter(j => !dispensadosDe(partida)[j.uid]).length : 0),
   soDadosDoApp: () => !!(sessao && partida && !partida.revelada && !partida.encerrada && soDadosDaSala()),
   ativa: () => !!sessao,
+  carregada: () => !!partida, // (a sala já chegou do banco)
   revelada: () => !!(partida && (partida.revelada || partida.encerrada))
 };
 
@@ -4404,5 +4542,6 @@ setTimeout(() => {
 }, 2500);
 if (sessao) usuario().then(escutar).catch(e => atualizarBarra(mensagemDeErro(e)));
 usuario().then(escutarFotos).catch(() => {});
+usuario().then(mandarSaidas).catch(() => {}); // saiu da sala sem internet e fechou o app: avisa agora
 usuario().then(() => { escutarConvites(); escutarAmizades(); publicarAvisosDoConvite(); }).catch(() => {});
 { const t = setTimeout(() => { limparSalasAoAbrir(); porSalasAntigasNaLista(); }, 8000); if (t && t.unref) t.unref(); } // depois de abrir, sem atrasar nada

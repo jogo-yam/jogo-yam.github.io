@@ -1,5 +1,5 @@
 // Ao publicar mudanças, aumente a versão para limpar o cache antigo.
-const CACHE_NAME = "yam-cache-v179";
+const CACHE_NAME = "yam-cache-v180";
 const FILES_TO_CACHE = [
   "./",
   "./index.html",

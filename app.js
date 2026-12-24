@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 179;
+const VERSAO = 180;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -399,14 +399,32 @@ function ler(chave, padrao) {
   }
 }
 
+// Guarda no aparelho. Sem espaço (ou com o navegador bloqueando), o app segue com
+// o que está na tela, em vez de parar no meio da jogada, e avisa (no máximo uma
+// vez por minuto) que fechar agora perde a partida. Devolve se guardou.
+let avisouSemEspaco = 0;
+function guardarNoAparelho(chave, valor) {
+  try {
+    localStorage.setItem(chave, JSON.stringify(valor));
+    return true;
+  } catch {
+    if (Date.now() - avisouSemEspaco > 60 * 1000) {
+      avisouSemEspaco = ultimoAviso = Date.now();
+      mostrarLegenda(["Não deu para guardar",
+        "O aparelho está sem espaço. Libere espaço antes de fechar o app, senão o que mudou agora se perde."], "erro");
+    }
+    return false;
+  }
+}
+
 function salvar() {
-  localStorage.setItem(CHAVE_JOGO, JSON.stringify(state));
+  guardarNoAparelho(CHAVE_JOGO, state);
 }
 
 // Cada mudança no histórico também vai para a nuvem (familia.js), se a pessoa
 // tem nome de usuário.
 function salvarHistorico() {
-  localStorage.setItem(CHAVE_HISTORICO, JSON.stringify(historico));
+  guardarNoAparelho(CHAVE_HISTORICO, historico);
   if (window.familia && familia.historicoMudou) familia.historicoMudou();
 }
 
@@ -498,7 +516,7 @@ function aplicarHistoricoDaNuvem({ adicionar, atualizar, remover, excluidas }) {
   if (!mudou) return 0;
   historico.sort((a, b) => b.data.localeCompare(a.data));
   recalcularTotaisHistorico(false);
-  localStorage.setItem(CHAVE_HISTORICO, JSON.stringify(historico)); // sem avisar a nuvem de novo
+  guardarNoAparelho(CHAVE_HISTORICO, historico); // sem avisar a nuvem de novo
   // se a pessoa está olhando o histórico ou as estatísticas, atualiza a tela
   try {
     if (!document.getElementById("tela-historico").hidden) abrirHistorico();
@@ -582,15 +600,14 @@ function montarTabela(tbody, valores, editavel) {
 
         // Ao tocar, seleciona o conteúdo: digitar já substitui o valor ou o risco.
         // Se não é a vez desta casa (↓ ou ↑), já avisa o motivo e mostra a certa.
-        // valor da casa antes desta edição (para o "Desfazer")
-        let antes = "";
         // sala com vez: só digita quem está na vez (conferido ao tocar e ao digitar,
         // caso a casa já estivesse selecionada quando a vez mudou)
         let liberado = false;
+        // digitou algo que ainda não entrou na tabela
+        let digitando = false;
 
         input.addEventListener("focus", () => {
-          antes = state[key] ?? "";
-          liberado = podeJogarAgora() && podeDigitarNaCasa(antes);
+          liberado = podeJogarAgora() && podeDigitarNaCasa(state[key] ?? "");
           if (!liberado) { input.blur(); return; }
           input.select();
           const [linha, col] = key.split("-").map(Number);
@@ -616,8 +633,8 @@ function montarTabela(tbody, valores, editavel) {
           piscarCasa(problema.certa);
         });
 
-        input.addEventListener("blur", () => { liberado = false; });
-
+        // A tabela só muda quando a pessoa termina de digitar (o número completo sai
+        // da casa sozinho). Um "3" a caminho do "36" não entra, nem se o app fechar ali.
         input.addEventListener("input", () => {
           if (!liberado && !(liberado = podeJogarAgora() && podeDigitarNaCasa(state[key] ?? ""))) {
             input.value = exibir(state[key] ?? "");
@@ -626,26 +643,29 @@ function montarTabela(tbody, valores, editavel) {
           }
           const limpo = input.value.replace(/\D/g, "");
           if (limpo !== input.value) input.value = limpo;
-          update(key, limpo);
+          digitando = true;
           if (numeroCompleto(Number(key.split("-")[0]), limpo)) input.blur();
         });
 
-        // Ao terminar de digitar (sair da casa): apaga se for impossível;
-        // senão guarda o número sem zeros à esquerda e mostra 0 como "—".
-        input.addEventListener("change", () => {
+        // Ao sair da casa: um valor impossível não entra, e ela continua como
+        // estava; senão guarda o número sem zeros à esquerda e mostra 0 como "—".
+        const confirmarCasa = () => {
+          if (!digitando || refazendoTabela) return;
+          digitando = false;
+          const antes = state[key] ?? ""; // (para o "Desfazer")
           const erro = validar(key, input.value);
           if (erro) {
-            registrarJogada(key, antes);
-            input.value = "";
-            update(key, "");
-            avisarSala();
+            input.value = exibir(antes);
+            const [titulo, texto, extra] = erro;
+            const ficou = antes === "" ? "" : Number(antes) === 0 ? " A casa continua riscada." : ` A casa continua com ${exibir(antes)}.`;
             ultimoAviso = Date.now();
-            mostrarLegenda(erro, "erro");
-            if (typeof erro[2] === "string") piscarCasa(erro[2]); // a casa certa (no aviso de ordem)
+            mostrarLegenda([titulo, texto + ficou, extra], "erro");
+            if (typeof extra === "string") piscarCasa(extra); // a casa certa (no aviso de ordem)
             return;
           }
           if (input.value === "") {
             registrarJogada(key, antes);
+            update(key, "");
             avisarSala();
             return;
           }
@@ -660,7 +680,10 @@ function montarTabela(tbody, valores, editavel) {
           }
           avisarSala();
           verificarFimDeJogo();
-        });
+        };
+        input.addEventListener("change", confirmarCasa);
+        // (o "change" pode não vir quando o app mexeu no texto: sair da casa também confirma)
+        input.addEventListener("blur", () => { confirmarCasa(); liberado = false; });
         td.appendChild(input);
       } else if (!calculada) {
         td.textContent = exibir(valores[key]);
@@ -786,9 +809,15 @@ function alternarTotalOculto() {
   mostrarRodadas(); // o que o leitor de tela fala
 }
 
+// Outra partida na tabela com o teclado ainda aberto: ao tirar a casa da página,
+// o navegador avisa que ela mudou, e o número pela metade não é da partida nova.
+let refazendoTabela = false;
+
 function buildTable() {
   if (typeof sairDoModoMarcar === "function") sairDoModoMarcar();
+  refazendoTabela = true;
   montarTabela(body, state, true);
+  refazendoTabela = false;
   calcular();
 }
 
@@ -852,14 +881,15 @@ let respostaPendente = null;
 
 // outroComoBotao: o "outro" vira o segundo botão, do lado do principal (duas
 // escolhas do mesmo peso), e o "não" desce para o link de baixo.
-function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = false, outro = null, outroComoBotao = false }) {
+// semPrincipal: os botões ficam iguais (nenhum é "o" recomendado)
+function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = false, outro = null, outroComoBotao = false, semPrincipal = false }) {
   if (respostaPendente) respostaPendente(false); // só uma pergunta por vez
   document.getElementById("pergunta-titulo").textContent = titulo;
   document.getElementById("pergunta-titulo").hidden = !titulo;
   document.getElementById("pergunta-texto").textContent = texto;
   const botaoSim = document.getElementById("pergunta-sim");
   botaoSim.textContent = sim;
-  botaoSim.className = perigo ? "perigo" : "principal";
+  botaoSim.className = semPrincipal ? "" : perigo ? "perigo" : "principal";
   const botaoNao = document.getElementById("pergunta-nao");
   botaoNao.textContent = nao || "";
   botaoNao.hidden = !nao;
@@ -874,7 +904,7 @@ function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = f
   botaoOutro.className = trocar ? "" : "link";
   botaoNao.className = trocar ? "link" : "";
   document.getElementById("janela-pergunta").hidden = false;
-  botaoSim.focus();
+  (semPrincipal && nao ? botaoNao : botaoSim).focus();
   return new Promise(resolve => {
     respostaPendente = valor => {
       respostaPendente = null;
@@ -926,7 +956,7 @@ let partidaSalvaId = ler(CHAVE_PARTIDA_SALVA, null);
 function guardarPartidaSalvaId(id) {
   partidaSalvaId = id;
   if (id === null) localStorage.removeItem(CHAVE_PARTIDA_SALVA);
-  else localStorage.setItem(CHAVE_PARTIDA_SALVA, JSON.stringify(id));
+  else guardarNoAparelho(CHAVE_PARTIDA_SALVA, id);
 }
 
 function entradaDaPartidaAtual() {
@@ -988,8 +1018,9 @@ function verificarFimDeJogo() {
   mostrarFimDeJogo(recordeAnterior, desafio);
 }
 
+// (só as terminadas: uma em pausa não é recorde de ninguém)
 function recordeSemAPartidaAtual() {
-  const outras = historico.filter(p => p.id !== partidaSalvaId).map(p => p.total);
+  const outras = historico.filter(p => p.id !== partidaSalvaId && partidaTerminada(p)).map(p => p.total);
   return outras.length ? Math.max(...outras) : null;
 }
 
@@ -1009,7 +1040,7 @@ let podioDoHistorico = null;  // partida do histórico cujo pódio está aberto 
 function tituloDoPodio(vencedores) {
   return vencedores.length === 0 ? "Partida encerrada"
     : vencedores.length === 1 ? `${vencedores[0]} venceu!`
-    : `Empate: ${vencedores.join(" e ")}!`;
+    : `Empate: ${juntarNomesDoDesafio(vencedores)}!`;
 }
 
 // A mesa de quem está no pódio: a minha é a de agora; a dos outros, a que
@@ -1018,6 +1049,12 @@ const corDaMesaNoPodio = j => (j.eu ? mesaAtual() : j.corMesa);
 
 // p.terminaram: [{ nome, total, posicao, eu?, valores? }] do 1º ao último;
 // p.naoTerminaram: [{ nome, eu? }]. verTabela(j) diz o que fazer ao tocar num nome.
+const comoParou = j => (j.recusou ? "recusou" : j.desistiu ? "desistiu" : "não terminou");
+
+// Os degraus, da esquerda para a direita: 2º, 1º e 3º. Com dois (ou um só), só
+// os que existem, e o pódio fica centralizado.
+const ordemDosDegraus = terminaram => [1, 0, 2].filter(i => terminaram[i]);
+
 function desenharPodio(p, verTabela, partidaDoHistorico = null) {
   const el = id => document.getElementById(id);
   podioNaTela = p;
@@ -1031,35 +1068,33 @@ function desenharPodio(p, verTabela, partidaDoHistorico = null) {
   el("podio-data").textContent = partidaDoHistorico ? formatarData(partidaDoHistorico.data) : "";
   el("podio-data").hidden = !partidaDoHistorico;
 
-  // degraus: 2º à esquerda, 1º no meio, 3º à direita
   const degraus = el("podio-degraus");
   degraus.innerHTML = "";
   const medalhas = { 1: "ouro", 2: "prata", 3: "bronze" };
-  [1, 0, 2].forEach(i => {
+  const ordem = ordemDosDegraus(p.terminaram);
+  degraus.hidden = !ordem.length;
+  degraus.style.setProperty("--degraus", ordem.length);
+  ordem.forEach(i => {
     const j = p.terminaram[i];
     const coluna = document.createElement("div");
     coluna.className = `degrau degrau-${i + 1}`;
-    if (j) {
-      // ficha de cassino na cor da mesa da pessoa, com a borda de ouro, prata ou bronze
-      const medalha = avatar(j.nome, corDaMesaNoPodio(j), `ficha ${medalhas[j.posicao] || ""}`, j.eu ? "eu" : j.id);
-      if (enfeitado && j.posicao === 1) medalha.insertAdjacentHTML("beforeend",
-        '<svg class="gorro-do-campeao so-natal" viewBox="0 0 40 32"><use href="#i-gorro"/></svg>');
-      const nome = document.createElement(podeVer(j) ? "button" : "div");
-      nome.className = "podio-nome";
-      nome.textContent = nomeCom(j);
-      if (podeVer(j)) nome.onclick = verTabela(j);
-      const pontos = document.createElement("div");
-      pontos.className = "podio-pontos";
-      contarAte(pontos, j.total, n => `${n} pts`, 700 + 500 * (3 - Math.min(j.posicao, 3)));
-      const bloco = document.createElement("div");
-      bloco.className = "bloco-degrau";
-      bloco.textContent = `${j.posicao}º`;
-      coluna.append(medalha, nome, pontos, bloco);
-      coluna.classList.add(`pos-${Math.min(j.posicao, 3)}`); // altura do degrau segue a colocação (empate = mesma altura)
-      if (j.eu) coluna.classList.add("eu");
-    } else {
-      coluna.classList.add("vazio");
-    }
+    // ficha de cassino na cor da mesa da pessoa, com a borda de ouro, prata ou bronze
+    const medalha = avatar(j.nome, corDaMesaNoPodio(j), `ficha ${medalhas[j.posicao] || ""}`, j.eu ? "eu" : j.id);
+    if (enfeitado && j.posicao === 1) medalha.insertAdjacentHTML("beforeend",
+      '<svg class="gorro-do-campeao so-natal" viewBox="0 0 40 32"><use href="#i-gorro"/></svg>');
+    const nome = document.createElement(podeVer(j) ? "button" : "div");
+    nome.className = "podio-nome";
+    nome.textContent = nomeCom(j);
+    if (podeVer(j)) nome.onclick = verTabela(j);
+    const pontos = document.createElement("div");
+    pontos.className = "podio-pontos";
+    contarAte(pontos, j.total, n => `${n} pts`, 700 + 500 * (3 - Math.min(j.posicao, 3)));
+    const bloco = document.createElement("div");
+    bloco.className = "bloco-degrau";
+    bloco.textContent = `${j.posicao}º`;
+    coluna.append(medalha, nome, pontos, bloco);
+    coluna.classList.add(`pos-${Math.min(j.posicao, 3)}`); // altura do degrau segue a colocação (empate = mesma altura)
+    if (j.eu) coluna.classList.add("eu");
     degraus.appendChild(coluna);
   });
 
@@ -1087,7 +1122,7 @@ function desenharPodio(p, verTabela, partidaDoHistorico = null) {
       li.onclick = verTabela(j);
     }
   });
-  p.naoTerminaram.forEach(j => linha(j, "–", j.desistiu ? "desistiu" : "não terminou", "nao-terminou"));
+  p.naoTerminaram.forEach(j => linha(j, "–", comoParou(j), "nao-terminou"));
   lista.hidden = lista.children.length === 0;
   el("podio-dica").hidden = !p.terminaram.some(podeVer);
   desenharDestaquesDoPodio(p.terminaram);
@@ -1211,6 +1246,20 @@ function caber(ctx, texto, largura) {
   if (ctx.measureText(texto).width <= largura) return texto;
   while (texto.length > 1 && ctx.measureText(texto + "…").width > largura) texto = texto.slice(0, -1);
   return texto + "…";
+}
+
+// O texto em uma linha ou, se não couber, em duas (cortando entre as palavras).
+function emDuasLinhas(ctx, texto, largura) {
+  const tamanho = t => ctx.measureText(t).width;
+  if (tamanho(texto) <= largura) return [texto];
+  const palavras = texto.split(" ");
+  let melhor = [texto], menor = Infinity;
+  for (let i = 1; i < palavras.length; i++) {
+    const partes = [palavras.slice(0, i).join(" "), palavras.slice(i).join(" ")];
+    const maior = Math.max(...partes.map(tamanho));
+    if (maior < menor) [melhor, menor] = [partes, maior];
+  }
+  return melhor.map(t => caber(ctx, t, largura));
 }
 
 // ---------- desenhos das imagens de compartilhar ----------
@@ -1409,12 +1458,17 @@ async function gerarImagemPodio(p, dataIso) {
   const destaques = destaquesDaPartida(p.terminaram, false);
   // (desenha numa tela alta o bastante e no fim corta no tamanho usado)
   const ALTURA_DESTAQUES = destaques.length ? 150 + destaques.length * 130 : 0;
-  const W = 1080, H = 1350 + ALTURA_DESTAQUES;
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
   const ctx = canvas.getContext("2d");
   const fonte = (peso, tam) => `${peso} ${tam}px "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
+  // nome comprido vai em duas linhas; se é o de quem venceu, o pódio desce, para a ficha não encostar no título
+  const larg = 300, gap = 30, LINHA_DO_NOME = 48;
+  ctx.font = fonte(700, 46);
+  const nomeNoDegrau = new Map(p.terminaram.slice(0, 3).map(j => [j, emDuasLinhas(ctx, j.nome, larg - 10)]));
+  const folga = p.terminaram.slice(0, 3).some(j => j.posicao === 1 && nomeNoDegrau.get(j).length > 1) ? LINHA_DO_NOME : 0;
+  const W = 1080, H = 1350 + folga + ALTURA_DESTAQUES;
+  canvas.width = W;
+  canvas.height = H;
   const NAVY = MESAS[mesaAtual()].cor, FUNDO = "#f4ecd8", TEXTO = "#3a2a17", SUAVE = "#7a6649", OURO = "#d99a12"; // feltro da mesa escolhida
   const data = new Date(dataIso).toLocaleDateString("pt-BR");
   const textura = await texturaParaImagem(ctx);
@@ -1443,7 +1497,7 @@ async function gerarImagemPodio(p, dataIso) {
   // lista de quem ficou do 4º em diante e de quem não terminou
   const linhas = [
     ...p.terminaram.slice(3).map(j => [`${j.posicao}º`, j.nome, `${j.total} pts`, j]),
-    ...p.naoTerminaram.map(j => ["–", j.nome, j.desistiu ? "desistiu" : "não terminou", j])
+    ...p.naoTerminaram.map(j => ["–", j.nome, comoParou(j), j])
   ];
   const cabem = linhas.length > 5 ? 4 : 5;
   const alturaLista = (Math.min(linhas.length, cabem) + (linhas.length > cabem ? 1 : 0)) * 54;
@@ -1456,28 +1510,29 @@ async function gerarImagemPodio(p, dataIso) {
   ctx.font = fonteTitulo(68);
   ctx.fillText(caber(ctx, semTrofeu(p.titulo), W - 100), W / 2, 330 + desce);
 
-  // degraus: 2º à esquerda, 1º no meio, 3º à direita
   const alturas = { 1: 360, 2: 260, 3: 190 };
   const LISTRAS = { 1: "#f2b53a", 2: "#dfe4ea", 3: "#cf8a4c" }; // ouro, prata e bronze na borda da ficha
-  const larg = 300, gap = 30, x0 = (W - (3 * larg + 2 * gap)) / 2, base = 1010 + desce;
-  [1, 0, 2].forEach((i, coluna) => {
+  const ordem = ordemDosDegraus(p.terminaram);
+  const largTotal = ordem.length * larg + (ordem.length - 1) * gap;
+  const x0 = (W - largTotal) / 2, base = 1010 + desce + folga;
+  ordem.forEach((i, coluna) => {
     const j = p.terminaram[i];
-    if (!j) return;
     const h = alturas[Math.min(j.posicao, 3)];
     const x = x0 + coluna * (larg + gap), topo = base - h;
     pintarFeltro(ctx, x, topo, larg, h + 20, j.posicao === 1 ? OURO : NAVY, j.posicao === 1 ? null : textura, 22);
     ctx.fillStyle = "#ffffff";
     ctx.font = fonteTitulo(88);
     ctx.fillText(`${j.posicao}º`, x + larg / 2, topo + 75);
+    const nome = nomeNoDegrau.get(j), sobe = (nome.length - 1) * LINHA_DO_NOME;
     if (LISTRAS[j.posicao]) {
       const cor = MESAS[mesaDoJogador(j.nome, corDaMesaNoPodio(j))].cor;
-      desenharFichaNaImagem(ctx, x + larg / 2, topo - 190, j.posicao === 1 ? 62 : 50, cor, LISTRAS[j.posicao], inicialDe(j.nome), fotos.get(j));
+      desenharFichaNaImagem(ctx, x + larg / 2, topo - 190 - sobe, j.posicao === 1 ? 62 : 50, cor, LISTRAS[j.posicao], inicialDe(j.nome), fotos.get(j));
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
     }
     ctx.fillStyle = TEXTO;
     ctx.font = fonte(700, 46);
-    ctx.fillText(caber(ctx, j.nome, larg - 10), x + larg / 2, topo - 100);
+    nome.forEach((texto, k) => ctx.fillText(texto, x + larg / 2, topo - 100 - sobe + k * LINHA_DO_NOME));
     ctx.fillStyle = SUAVE;
     ctx.font = fonte(500, 40);
     ctx.fillText(`${j.total} pts`, x + larg / 2, topo - 45);
@@ -1486,7 +1541,7 @@ async function gerarImagemPodio(p, dataIso) {
   ctx.fillStyle = FUNDO;
   ctx.fillRect(0, base, W, H - base);
   ctx.fillStyle = "#d9c79d";
-  ctx.fillRect(x0 - 20, base, 3 * larg + 2 * gap + 40, 6);
+  if (ordem.length) ctx.fillRect(x0 - 20, base, largTotal + 40, 6);
 
   // do 4º em diante e quem não terminou
   linhas.slice(0, cabem).forEach(([pos, nome, pts, j], k) => {
@@ -1513,8 +1568,9 @@ async function gerarImagemPodio(p, dataIso) {
     ctx.font = fonte(600, 38);
     ctx.fillText(caber(ctx, nome, 500), 270, y);
     ctx.textAlign = "right";
-    ctx.fillStyle = pts === "não terminou" ? SUAVE : TEXTO;
-    ctx.font = fonte(pts === "não terminou" ? 500 : 700, 38);
+    const terminou = pos !== "–";
+    ctx.fillStyle = terminou ? TEXTO : SUAVE;
+    ctx.font = fonte(terminou ? 700 : 500, 38);
     ctx.fillText(pts, W - 140, y);
   });
   if (linhas.length > cabem) {
@@ -1586,7 +1642,7 @@ async function gerarImagemPodio(p, dataIso) {
     // corta a imagem logo abaixo do painel
     const final = document.createElement("canvas");
     final.width = W;
-    final.height = Math.max(1350, y + h + 60);
+    final.height = Math.max(1350 + folga, y + h + 60);
     final.getContext("2d").drawImage(canvas, 0, 0);
     return new Promise(resolve => final.toBlob(resolve, "image/png"));
   }
@@ -1625,10 +1681,10 @@ function textoDaSala(sala) {
   const outros = vencedores.filter(n => n !== eu);
   if (sala.posicao === 1) {
     return outros.length
-      ? `Empate em 1º com ${outros.join(" e ")}`
+      ? `Empate em 1º com ${juntarNomesDoDesafio(outros)}`
       : `Você venceu (sala de ${sala.jogadores})`;
   }
-  return `${vencedores.join(" e ")} venceu · você ficou em ${sala.posicao}º`;
+  return `${juntarNomesDoDesafio(vencedores)} ${vencedores.length > 1 ? "venceram" : "venceu"} · você ficou em ${sala.posicao}º`;
 }
 
 // ---------- nomes de agora ----------
@@ -1721,10 +1777,12 @@ function textoDoDesafioNoHistorico(p) {
   const podio = d.podio && Array.isArray(d.podio.terminaram) ? podioComNomesAtuais(d.podio) : null;
   const todos = podio ? [...podio.terminaram, ...podio.naoTerminaram] : [];
   const outros = todos.filter(j => !j.eu);
-  const nomes = podio ? outros.map(j => j.nome) : (Array.isArray(d.contra) ? d.contra.map(n => nomeAtual(n)) : []);
+  const jogaram = outros.filter(j => !j.recusou);
+  const nomes = podio ? (jogaram.length ? jogaram : outros).map(j => j.nome) : (Array.isArray(d.contra) ? d.contra.map(n => nomeAtual(n)) : []);
   const com = `Desafio com ${juntarNomesDoDesafio(nomes)}`;
   if (desafioLargado(p)) return `${com} · você desistiu`;
   if (!podio) return com;
+  if (outros.length && !jogaram.length) return `${juntarNomesDoDesafio(nomes)} ${nomes.length === 1 ? "recusou" : "recusaram"} o desafio`;
   const faltam = outros.filter(j => j.falta).map(j => j.nome);
   if (faltam.length && !d.fechado) return `Desafio · ${juntarNomesDoDesafio(faltam)} ainda não ${faltam.length === 1 ? "jogou" : "jogaram"}`;
   const eu = podio.terminaram.find(j => j.eu);
@@ -1738,7 +1796,7 @@ function textoDoDesafioNoHistorico(p) {
 
 function mostrarTextoDoDesafio(el, p) {
   el.textContent = textoDoDesafioNoHistorico(p);
-  el.insertAdjacentHTML("afterbegin", icone(podioDoDesafio(p) ? "trofeu" : "dado"));
+  el.insertAdjacentHTML("afterbegin", icone(podioDoDesafio(p) && p.desafio.posicao ? "trofeu" : "dado"));
 }
 
 function mostrarFimDeJogo(recordeAnterior, desafio = null) {
@@ -1750,7 +1808,7 @@ function mostrarFimDeJogo(recordeAnterior, desafio = null) {
   contarAte(document.getElementById("fim-total"), geral);
   const textoRecorde = document.getElementById("fim-recorde");
   textoRecorde.textContent =
-    primeira ? "Sua primeira partida salva!"
+    primeira ? "Sua primeira partida terminada!"
     : novoRecorde ? `Novo recorde! (o anterior era ${recordeAnterior})`
     : geral === recordeAnterior ? `Igualou seu recorde de ${recordeAnterior}!`
     : `Seu recorde é ${recordeAnterior}.`;
@@ -1797,7 +1855,8 @@ function retanguloArredondado(ctx, x, y, w, h, r) {
 }
 
 // Desenha o cartão do resultado (1080 x 1350, bom para WhatsApp) e devolve um PNG.
-async function gerarImagemResultado(valores, total, dataIso, selo, nome = "") {
+// pelaMetade: a partida ainda não acabou, e a imagem diz isso (não parece o resultado final).
+async function gerarImagemResultado(valores, total, dataIso, selo, nome = "", pelaMetade = false) {
   await fonteCarregada();
   const { calculados } = calcularTotais(valores);
   const bonus = [0, 1, 2, 3].filter(col => calculados[`7-${col}`] > 0).length;
@@ -1832,18 +1891,19 @@ async function gerarImagemResultado(valores, total, dataIso, selo, nome = "") {
   ctx.fillText(nome ? `${nome}  ·  ${data}` : data, W / 2, 275);
 
   // total
-  ctx.fillStyle = selo ? "#c98a00" : NAVY;
+  ctx.fillStyle = selo ? "#b37a00" : NAVY;
   ctx.font = fonteTitulo(250);
   ctx.fillText(String(total), W / 2, 540);
   ctx.fillStyle = SUAVE;
   ctx.font = fonte(500, 52);
-  ctx.fillText("pontos", W / 2, 680);
+  ctx.fillText(pelaMetade ? "pontos até agora" : "pontos", W / 2, 680);
 
-  // selo de recorde
+  // selo de recorde (ou de partida que ainda não acabou)
+  if (pelaMetade) selo = `Ainda jogando  ·  ${casasMarcadas(valores)} de ${LINHAS_JOGO.length * 4} casas`;
   if (selo) {
     ctx.font = fonte(700, 46);
     const largura = ctx.measureText(selo).width + 80;
-    ctx.fillStyle = AMBAR;
+    ctx.fillStyle = pelaMetade ? "#ebdcb8" : AMBAR;
     retanguloArredondado(ctx, (W - largura) / 2, 735, largura, 84, 42);
     ctx.fill();
     ctx.fillStyle = TEXTO;
@@ -1879,7 +1939,7 @@ async function gerarImagemResultado(valores, total, dataIso, selo, nome = "") {
 
 // Compartilha a imagem (WhatsApp, etc.); se o celular não deixar, baixa o arquivo.
 async function compartilharImagem(blob, dataIso) {
-  const nome = `yam-${new Date(dataIso).toISOString().slice(0, 10)}.png`;
+  const nome = `yam-${diaDe(dataIso)}.png`;
   const arquivo = new File([blob], nome, { type: "image/png" });
   try {
     if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
@@ -1909,8 +1969,9 @@ async function compartilharFimDeJogo() {
 async function compartilharPartidaAberta() {
   if (!partidaAberta) return;
   const p = partidaAberta;
-  const ehRecorde = historico.length > 1 && p.total === Math.max(...historico.map(h => h.total));
-  const blob = await gerarImagemResultado(p.valores, p.total, p.data, ehRecorde ? "Meu recorde!" : "", p.nome || nomeJogador);
+  const terminou = partidaTerminada(p), terminadas = historico.filter(partidaTerminada);
+  const ehRecorde = terminou && terminadas.length > 1 && p.total === Math.max(...terminadas.map(h => h.total));
+  const blob = await gerarImagemResultado(p.valores, p.total, p.data, ehRecorde ? "Meu recorde!" : "", p.nome || nomeJogador, !terminou);
   await compartilharImagem(blob, p.data);
 }
 
@@ -2105,7 +2166,11 @@ const CONFETE_DE_NATAL = [
   '<svg viewBox="0 0 24 24"><rect x="9.5" y="1.5" width="5" height="4" rx="1" fill="#f2b53a"/><circle cx="12" cy="14" r="9" fill="#d42a35"/><path d="M7 11c.8-2.3 2.5-3.6 4.5-3.9" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none" opacity=".75"/></svg>',
   '<svg viewBox="0 0 24 24"><rect x="9.5" y="1.5" width="5" height="4" rx="1" fill="#f2b53a"/><circle cx="12" cy="14" r="9" fill="#1f8a4c"/><path d="M3.5 13.5h17" stroke="#f7c948" stroke-width="2.2"/></svg>'
 ];
+// Quem pediu "Reduzir movimento" no aparelho fica sem confete e sem números girando.
+const menosMovimento = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 function soltarConfete(quantos = 60, mesa = mesaAtual()) {
+  if (menosMovimento()) return;
   const cores = enfeitado ? ["#f2b53a", "#d42a35", "#fffdf6", "#1f8a4c", "#fffdf6"] : ["#f2b53a", "#2f8a5c", "#fffdf6", "#e8604c", "#7fcf9f"];
   const m = MESAS[mesaDoJogador("", mesa)];
   const area = document.getElementById("confete");
@@ -2242,7 +2307,8 @@ function mostrarCarimbo(grande, pequeno) {
 // ou vazia. Decide o que o Começar outra e o Nova partida do início fazem.
 function situacaoDoJogo() {
   if (window.familia && familia.ativa() && !familia.revelada()) return "sala";
-  if (partidaTemValores(state) && !partidaCompleta()) return "andamento";
+  // (um desafio aberto já conta, mesmo sem nada marcado: largar ele é desistir)
+  if ((partidaTemValores(state) || desafioDaTabela()) && !partidaCompleta()) return "andamento";
   return partidaTemValores(state) ? "terminada" : "vazia";
 }
 
@@ -2323,6 +2389,11 @@ function jogarDoInicio() {
 // ---------- telas ----------
 
 const telas = ["tela-inicio", "tela-jogo", "tela-historico", "tela-partida", "tela-estatisticas", "tela-regras", "tela-mais", "tela-ranking", "tela-amigos"];
+
+// O último botão que teve o foco em cada tela ou janela: voltando para ela, ele
+// volta para lá (veja cuidarDoFoco).
+const CAMADAS = ".janela, .fim-de-jogo, .boas-vindas, section";
+const focoDaCamada = new WeakMap();
 
 // "Como jogar" abre do jogo ou do Mais; o Voltar leva de volta para lá.
 let voltarDasRegrasPara = "tela-jogo";
@@ -2405,6 +2476,7 @@ function mostrarTela(id) {
       void nova.offsetWidth; // recomeça a animação
       nova.classList.add(para > de ? "entra-da-direita" : "entra-da-esquerda");
     }
+    if (para > de) focoDaCamada.delete(nova); // entrando (e não voltando): o foco começa do começo
   }
   window.scrollTo(0, 0);
   cuidarDaNeve(); // só cai na tela inicial e na do jogo
@@ -2419,6 +2491,12 @@ function voltarParaPrincipal() {
 
 // ---------- tela inicial ----------
 
+function mostrarQuantasPartidas(id, quantas) {
+  const numero = document.getElementById(id);
+  numero.textContent = quantas;
+  numero.parentElement.querySelector("small").textContent = quantas === 1 ? "partida" : "partidas";
+}
+
 function atualizarInicio() {
   conferirTabelaExpirada();
   const nome = nomeJogador;
@@ -2426,8 +2504,9 @@ function atualizarInicio() {
 
   // partida em andamento: continuar; senão, nova
   const casas = LINHAS_JOGO.reduce((n, l) => n + [0, 1, 2, 3].filter(c => preenchida(l, c)).length, 0);
-  const emAndamento = casas > 0 && !partidaCompleta();
-  document.getElementById("inicio-jogar-titulo").textContent = emAndamento ? "Continuar partida" : "Nova partida";
+  const noDesafio = !!desafioDaTabela();
+  const emAndamento = (casas > 0 || noDesafio) && !partidaCompleta();
+  document.getElementById("inicio-jogar-titulo").textContent = !emAndamento ? "Nova partida" : noDesafio ? "Continuar o desafio" : "Continuar partida";
   document.getElementById("inicio-outra").hidden = situacaoDoJogo() !== "andamento";
   document.getElementById("inicio-jogar-sub").textContent = emAndamento
     ? `${casas} de ${LINHAS_JOGO.length * 4} casas marcadas`
@@ -2468,7 +2547,7 @@ function atualizarInicio() {
       ? `Terminar a partida da sala ${pendente.codigoSala}` : `Continuar a partida de ${formatarDataCurta(pendente.data)}`;
     const comQuem = pendente.jogadoresSala ? `${textoComQuem(pendente)} · ` : "";
     document.getElementById("inicio-terminar-sub").textContent =
-      `${comQuem}${casasMarcadas(pendente.valores)} de ${LINHAS_JOGO.length * 4} casas · ${prazo || `parou em ${formatarData(pendente.data)}`}`;
+      `${comQuem}${casasMarcadas(pendente.valores)} de ${LINHAS_JOGO.length * 4} casas${prazo ? ` · ${prazo}` : ""}`;
   }
 
   // resumo das partidas terminadas
@@ -2476,7 +2555,7 @@ function atualizarInicio() {
   document.getElementById("inicio-resumo").hidden = terminadas.length === 0;
   if (terminadas.length) {
     const totais = terminadas.map(p => calcularTotais(p.valores).geral);
-    document.getElementById("inicio-partidas").textContent = terminadas.length;
+    mostrarQuantasPartidas("inicio-partidas", terminadas.length);
     document.getElementById("inicio-recorde").textContent = Math.max(...totais);
     document.getElementById("inicio-media").textContent = Math.round(totais.reduce((a, b) => a + b, 0) / totais.length);
   }
@@ -2514,9 +2593,11 @@ async function continuarPartida(id) {
     if (naSala) {
       // numa sala: primeiro sai dela (pausa ou desistência); a tabela dela vai para o histórico
       if (!await familia.sairPerguntando({ paraOutra: true })) return;
-    } else if (partidaTemValores(state) && !partidaCompleta() && !await confirmar("Continuar a outra partida?",
-      "A tabela de agora vai para o histórico (dá para terminar depois).", "Continuar")) return;
+    } else if (situacaoDoJogo() === "andamento" && !await confirmar("Continuar a outra partida?", desafioDaTabela()
+      ? "O desafio de agora fica como desistência: não dá para voltar a ele."
+      : "A tabela de agora vai para o histórico (dá para terminar depois).", "Continuar")) return;
     if (partidaTemValores(state)) salvarPartidaAtual();
+    desistirDoDesafio();
     state = { ...p.valores };
     salvar();
     limparJogadas();
@@ -2613,16 +2694,17 @@ function abrirHistorico() {
     resumo.hidden = true;
     const vazio = elemento("li", "item-vazio");
     vazio.appendChild(estadoVazio("Nenhuma partida ainda",
-      "Quando uma partida termina, ou você toca em Novo Jogo, ela fica guardada aqui."));
+      "Quando uma partida termina, ou fica em pausa, ela aparece aqui."));
     lista.appendChild(vazio);
   } else {
-    const totais = historico.map(p => p.total);
-    const recorde = Math.max(...totais);
-    const media = Math.round(totais.reduce((a, b) => a + b, 0) / totais.length);
+    // o resumo é das terminadas, como no início e nas Estatísticas
+    const totais = historico.filter(p => partidaTerminada(p)).map(p => p.total);
+    const recorde = totais.length ? Math.max(...totais) : 0;
+    const media = totais.length ? Math.round(totais.reduce((a, b) => a + b, 0) / totais.length) : 0;
     const maiorDiferenca = Math.max(1, ...totais.map(t => Math.abs(t - media)));
 
-    resumo.hidden = false;
-    document.getElementById("qtd-partidas").textContent = historico.length;
+    resumo.hidden = totais.length === 0;
+    mostrarQuantasPartidas("qtd-partidas", totais.length);
     document.getElementById("recorde").textContent = recorde;
     document.getElementById("media").textContent = media;
 
@@ -2661,7 +2743,8 @@ function abrirHistorico() {
 
       // fichinha: dourada no recorde (com estrela), na cor da mesa nas outras;
       // em sala, com a colocação
-      const ehRecorde = partida.total === recorde;
+      const terminada = partidaTerminada(partida);
+      const ehRecorde = terminada && partida.total === recorde;
       const ficha = avatar("", mesaAtual(), "ficha");
       if (ehRecorde) {
         ficha.style.setProperty("--cor-jogador", "#d99a12");
@@ -2685,7 +2768,6 @@ function abrirHistorico() {
         ehRecorde ? "seu recorde" : `${sinal(partida.total - recorde)} do recorde`);
       const comparar = elemento("span", "item-comparar");
       // pela metade: no lugar da média e do recorde, quantas casas já foram
-      const terminada = partidaTerminada(partida);
       if (!terminada) botao.classList.add("em-pausa");
       const expirou = !terminada && salaExpirou(partida);
       const largado = desafioLargado(partida);
@@ -2784,7 +2866,10 @@ function voltarDaPartida() {
   }
 }
 
+let voltasDaTabelaAberta = 0; // a tela de antes, o pódio e a tabela
+
 function abrirTabelaJogador(nome, valores, total, aoVoltar) {
+  voltasDaTabelaAberta = voltasAteOInicio() + 2;
   voltarPara = aoVoltar;
   partidaAberta = null;
   document.getElementById("titulo-partida").textContent = `Tabela de ${nome}`;
@@ -2834,12 +2919,22 @@ function abrirPartida(id) {
 
 async function excluirPartida() {
   if (!partidaAberta || partidaTerminada(partidaAberta)) return; // terminada não sai
-  if (!await confirmar("Excluir partida?", "Ela não foi terminada e sai do histórico. Não dá para desfazer.", "Excluir", true)) return;
+  const { id } = partidaAberta;
+  // a que está na tabela agora sai de lá também (senão, voltaria ao histórico ao
+  // terminar); a de uma sala, os outros estão esperando: primeiro, sair da sala
+  const naTabela = id === partidaSalvaId;
+  if (naTabela && window.familia && familia.ativa()) {
+    avisar("Ela está sendo jogada na sala. Para excluir, saia da sala antes.", "Partida em andamento");
+    return;
+  }
+  if (!await confirmar("Excluir partida?", `Ela não foi terminada e sai do histórico${naTabela ? " e da tabela" : ""}.` +
+    `${naTabela && desafioDaTabela() ? " O desafio fica como desistência." : ""} Não dá para desfazer.`, "Excluir", true)) return;
 
-  historico = historico.filter(p => p.id !== partidaAberta.id);
+  historico = historico.filter(p => p.id !== id);
   // lembra que foi excluída: some também da nuvem e dos outros aparelhos
-  try { localStorage.setItem(CHAVE_EXCLUIDAS, JSON.stringify([...new Set([...lerExcluidas(), String(partidaAberta.id)])])); } catch {}
+  try { localStorage.setItem(CHAVE_EXCLUIDAS, JSON.stringify([...new Set([...lerExcluidas(), String(id)])])); } catch {}
   salvarHistorico();
+  if (naTabela) comecarNovaPartida();
   partidaAberta = null;
   abrirHistorico();
 }
@@ -2899,7 +2994,7 @@ function abrirEstatisticas() {
   const completas = cronologico.filter(p => partidaEstaCompleta(p.valores));
   const fora = cronologico.length - completas.length;
   const aviso = fora === 0 ? "" :
-    `Considerando as ${completas.length} partidas completas (${fora} incompleta${fora === 1 ? "" : "s"} não entra${fora === 1 ? "" : "m"}).`;
+    `Considerando ${completas.length === 1 ? "a única partida completa" : `as ${completas.length} partidas completas`} (${fora} incompleta${fora === 1 ? "" : "s"} não entra${fora === 1 ? "" : "m"}).`;
 
   if (completas.length === 0) {
     area.appendChild(estadoVazio("Falta uma partida completa",
@@ -2913,7 +3008,7 @@ function abrirEstatisticas() {
 
   // números principais
   const numeros = elemento("div", "numeros-estat");
-  [["partidas", totais.length], ["média", media], ["recorde", Math.max(...totais)], ["menor", Math.min(...totais)]]
+  [[totais.length === 1 ? "partida" : "partidas", totais.length], ["média", media], ["recorde", Math.max(...totais)], ["menor", Math.min(...totais)]]
     .forEach(([rotulo, valor]) => {
       const tile = elemento("div", "tile");
       tile.appendChild(elemento("span", "", String(valor)));
@@ -2924,7 +3019,7 @@ function abrirEstatisticas() {
   if (aviso) area.appendChild(elemento("p", "aviso-estat", aviso));
 
   // evolução
-  const evolucao = bloco("Evolução dos pontos", "Total de cada partida, da mais antiga à mais recente. Toque num ponto para ver.");
+  const evolucao = bloco("Evolução dos pontos", "Total de cada partida, da mais antiga à mais recente. Toque no gráfico para ver cada uma.");
   if (completas.length < 2) {
     evolucao.appendChild(elemento("p", "vazio", "Jogue mais uma partida para ver a evolução."));
   } else {
@@ -2961,7 +3056,7 @@ function abrirEstatisticas() {
   }
   itens.push(
     ["alvo", `Bônus em ${pct(comBonus, colunasTotal)}% das colunas`, `${comBonus} de ${colunasTotal}`],
-    ["dado", `${yams} YAM${yams === 1 ? "" : "s"} feitos`, `em ${partidasComYam} de ${completas.length} partidas`],
+    ["dado", `${yams} YAM${yams === 1 ? " feito" : "s feitos"}`, `em ${partidasComYam} de ${completas.length} partida${completas.length === 1 ? "" : "s"}`],
   );
 
   // jogadas mais riscadas
@@ -3065,7 +3160,7 @@ function listaDeConquistas(partidas) {
     ["grafico", "1.100 pontos", "Faça 1.100 pontos numa partida", recorde, 1100],
     ["trofeu", "Primeira vitória", "Ganhe uma partida em sala", vitorias, 1],
     ["trofeu", "Campeão", "Ganhe 10 partidas em sala", vitorias, 10],
-    ["sala", "Turma grande", "Jogue em sala com 5 pessoas diferentes", pessoas, 5]
+    ["sala", "Turma grande", "Jogue com 5 pessoas diferentes, em sala ou em desafio", pessoas, 5]
   ].map(([icone, titulo, como, tem, meta]) => ({ icone, titulo, como, tem: Math.min(tem, meta), meta, feita: tem >= meta }));
 }
 
@@ -3091,7 +3186,10 @@ function blocoConquistas(partidas) {
   return b;
 }
 
-// Gráfico de linha (uma série) em SVG, com marcador do recorde e toque para ver cada ponto.
+// Gráfico de linha (uma série) em SVG, com o recorde marcado. Tocar (ou passar o
+// dedo) em qualquer lugar dele mostra a partida mais perto dali. Com muitas
+// partidas, as bolinhas se amontoavam: aí fica só a linha.
+const BOLINHAS_NO_GRAFICO = 30;
 function graficoEvolucao(partidas) {
   const NS = "http://www.w3.org/2000/svg";
   const W = 340, H = 190, M = { cima: 22, baixo: 22, esq: 38, dir: 14 };
@@ -3109,7 +3207,9 @@ function graficoEvolucao(partidas) {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `Evolução dos pontos em ${partidas.length} partidas`);
+  svg.setAttribute("aria-label", `Evolução dos pontos em ${partidas.length} partidas: de ${Math.min(...totais)} a ${Math.max(...totais)}`);
+  const muitas = partidas.length > BOLINHAS_NO_GRAFICO;
+  svg.classList.toggle("muitas", muitas);
   const novo = (tag, attrs) => {
     const el = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -3130,16 +3230,14 @@ function graficoEvolucao(partidas) {
   novo("polygon", { points: `${M.esq},${y(min)} ${pontos.join(" ")} ${x(partidas.length - 1)},${y(min)}`, class: "area" });
   novo("polyline", { points: pontos.join(" "), class: "linha" });
 
-  // a média: linha tracejada dourada
+  // a média: linha tracejada dourada (o número fica embaixo: em cima da linha, não dava para ler)
   const media = Math.round(totais.reduce((a, b) => a + b, 0) / totais.length);
   novo("line", { x1: M.esq, x2: W - M.dir, y1: y(media), y2: y(media), class: "media" });
-  const textoMedia = novo("text", { x: W - M.dir, y: y(media) - 4, class: "rotulo-media", "text-anchor": "end" });
-  textoMedia.textContent = `média ${media}`;
 
   // pontos; o recorde vira uma ficha dourada
   const recorde = Math.max(...totais);
   const iRecorde = totais.lastIndexOf(recorde);
-  partidas.forEach((p, i) => {
+  if (!muitas) partidas.forEach((p, i) => {
     if (i !== iRecorde) novo("circle", { cx: x(i), cy: y(p.total), r: 4, class: "ponto" });
   });
   const ficha = document.createElementNS(NS, "g");
@@ -3148,28 +3246,42 @@ function graficoEvolucao(partidas) {
   ficha.innerHTML = '<circle r="9" class="ficha-corpo"/><circle r="7.5" class="ficha-listras"/><circle r="4.5" class="ficha-anel"/>';
   svg.appendChild(ficha);
   const rotulo = novo("text", {
-    x: Math.min(Math.max(x(iRecorde), M.esq + 30), W - M.dir - 30), y: y(recorde) - 10,
+    x: Math.min(Math.max(x(iRecorde), M.esq + 30), W - M.dir - 30), y: y(recorde) - 13,
     class: "rotulo-recorde", "text-anchor": "middle"
   });
   rotulo.textContent = `Recorde ${recorde}`;
 
-  // dica ao tocar
-  const dica = elemento("div", "dica-grafico");
-  dica.hidden = true;
-  partidas.forEach((p, i) => {
-    const alvo = novo("circle", { cx: x(i), cy: y(p.total), r: 14, class: "alvo" });
-    const mostrar = () => {
-      dica.textContent = `${new Date(p.data).toLocaleDateString("pt-BR")} · ${p.total} pts`;
-      dica.style.left = `${(100 * x(i)) / W}%`;
-      dica.style.top = `${(100 * y(p.total)) / H}%`;
-      dica.hidden = false;
-    };
-    alvo.addEventListener("pointerenter", mostrar);
-    alvo.addEventListener("click", mostrar);
-  });
-  svg.addEventListener("pointerleave", () => { dica.hidden = true; });
+  // a partida mais perto do dedo (ou do mouse): marcada na linha, com a dica em cima
+  const mira = novo("line", { y1: M.cima - 6, y2: H - M.baixo, class: "mira" });
+  const escolhida = novo("circle", { r: 5.5, class: "ponto" });
+  const desenho = elemento("div", "grafico-desenho"), dica = elemento("div", "dica-grafico");
+  const mostrar = i => {
+    const nenhuma = i === null;
+    for (const el of [mira, escolhida]) el.style.display = nenhuma ? "none" : "";
+    dica.hidden = nenhuma;
+    if (nenhuma) return;
+    const p = partidas[i];
+    mira.setAttribute("x1", x(i));
+    mira.setAttribute("x2", x(i));
+    escolhida.setAttribute("cx", x(i));
+    escolhida.setAttribute("cy", y(p.total));
+    dica.textContent = `${new Date(p.data).toLocaleDateString("pt-BR")} · ${p.total} pts`;
+    const largura = desenho.clientWidth, meia = dica.offsetWidth / 2; // (sem sair pelos lados)
+    dica.style.left = `${Math.min(Math.max((largura * x(i)) / W, meia), largura - meia)}px`;
+    dica.style.top = `${(100 * y(p.total)) / H}%`;
+  };
+  const maisPerto = evento => {
+    const area = svg.getBoundingClientRect();
+    const i = Math.round((((evento.clientX - area.left) * W) / area.width - M.esq) / (x(1) - x(0)));
+    mostrar(Math.min(Math.max(i, 0), partidas.length - 1));
+  };
+  svg.addEventListener("pointerdown", maisPerto);
+  svg.addEventListener("pointermove", maisPerto);
+  svg.addEventListener("pointerleave", evento => { if (evento.pointerType === "mouse") mostrar(null); });
+  mostrar(null);
 
-  caixa.append(svg, dica);
+  desenho.append(svg, dica);
+  caixa.append(desenho, elemento("p", "legenda-media", `média ${media}`));
   return caixa;
 }
 
@@ -3207,7 +3319,7 @@ function registrarJogada(key, antes, depois = "", comDados = false) {
   atualizarBotaoDesfazer();
   jogadas.push(comDados ? { key, antes: antes ?? "", dados: true } : { key, antes: antes ?? "" });
   if (jogadas.length > MAX_JOGADAS) jogadas.shift();
-  localStorage.setItem(CHAVE_JOGADAS, JSON.stringify(jogadas));
+  guardarNoAparelho(CHAVE_JOGADAS, jogadas);
   atualizarBotaoDesfazer();
 }
 
@@ -3256,7 +3368,7 @@ function desfazer() {
   }
   const jogada = jogadas.pop();
   if (!jogada) return;
-  localStorage.setItem(CHAVE_JOGADAS, JSON.stringify(jogadas));
+  guardarNoAparelho(CHAVE_JOGADAS, jogadas);
   if (dadosParaNovaVez) {
     dadosParaNovaVez = false; // os dados daquela vez voltam (não dá para rolar de novo)
     guardarMesa();
@@ -3313,12 +3425,21 @@ function editarNome() {
 // Usado pela partida em família ao entrar com um nome.
 function definirNome(nome) {
   nomeJogador = nome;
-  localStorage.setItem(CHAVE_NOME, JSON.stringify(nomeJogador));
+  guardarNoAparelho(CHAVE_NOME, nomeJogador);
   mostrarNome();
+}
+
+// Amigos e Desafiar precisam do nome de usuário: a pessoa escolhe na hora e volta
+// para onde estava.
+let depoisDoNome = null;
+function criarNomeDeUsuario(depois) {
+  editarNome();
+  depoisDoNome = depois;
 }
 
 function fecharJanelaNome() {
   document.getElementById("janela-nome").hidden = true;
+  depoisDoNome = null;
 }
 
 async function salvarNome(evento) {
@@ -3344,11 +3465,17 @@ async function salvarNome(evento) {
   }
 
   nomeJogador = digitado;
-  if (nomeJogador) localStorage.setItem(CHAVE_NOME, JSON.stringify(nomeJogador));
+  if (nomeJogador) guardarNoAparelho(CHAVE_NOME, nomeJogador);
   else localStorage.removeItem(CHAVE_NOME);
   mostrarNome();
+  const depois = depoisDoNome;
   fecharJanelaNome();
-  if (nomeJogador && window.familia) familia.registrarNomeSePrecisar(true);
+  if (!nomeJogador || !window.familia) return;
+  if (depois) { ultimoAviso = Date.now(); mostrarLegenda([`Oi, ${nomeJogador}!`, "Criando o seu nome de usuário…"]); }
+  await familia.registrarNomeSePrecisar(true);
+  if (!depois) return;
+  if (!lerUsuario() && navigator.onLine === false) avisar("Seu nome ficou guardado neste aparelho. O nome de usuário é criado quando a internet voltar.", "Você está sem internet");
+  depois();
 }
 
 // ---------- nome de usuário ----------
@@ -3361,7 +3488,7 @@ const lerUsuario = () => ler(CHAVE_USUARIO, null);
 
 function guardarUsuario(u) {
   if (u) {
-    localStorage.setItem(CHAVE_USUARIO, JSON.stringify(u));
+    guardarNoAparelho(CHAVE_USUARIO, u);
     definirNome(u.nome);
     if (!document.getElementById("janela-instalar").hidden) mostrarPassoDoCodigo(); // o código chegou agora
   } else {
@@ -3891,6 +4018,7 @@ function pintarDadosDoOutro(caixa, nome) {
   caixa.style.setProperty("--dado", d ? d.cor : "var(--marfim)");
   caixa.style.setProperty("--dado-sombra", d ? d.borda : "var(--marfim-sombra)");
   caixa.style.setProperty("--dado-pinta", d ? d.pinta : "var(--pinta)");
+  caixa.style.setProperty("--tom-segurado", d && nome !== "classico" ? "0%" : "20%"); // (o mesmo do style.css)
 }
 
 function escolherDados(nome) {
@@ -4190,8 +4318,8 @@ function guardarMinhaFoto(img) {
   if (window.familia && lerUsuario()) familia.fotoMudou();
 }
 
-function tirarFoto() {
-  guardarMinhaFoto("");
+async function removerFoto() {
+  if (await confirmar("Remover a sua foto?", "No lugar dela, volta a inicial do seu nome.", "Remover", true)) guardarMinhaFoto("");
 }
 
 function desenharMinhaFoto() {
@@ -4200,13 +4328,13 @@ function desenharMinhaFoto() {
   caixa.replaceChildren(avatar(nomeJogador || "?", mesaAtual(), "avatar avatar-grande", "eu"));
   const tem = !!minhaFotoGuardada().img;
   document.getElementById("botao-foto").textContent = tem ? "Trocar foto" : "Escolher foto";
-  document.getElementById("botao-tirar-foto").hidden = !tem;
+  document.getElementById("botao-remover-foto").hidden = !tem;
 }
 
 // O número sobe de 0 até o total, como num placar (sem animação: já aparece pronto).
 function contarAte(el, total, formato = n => String(n), duracao = 900) {
   const fim = Number(total) || 0;
-  if (fim <= 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) { el.textContent = formato(fim); return; }
+  if (fim <= 0 || menosMovimento()) { el.textContent = formato(fim); return; }
   const inicio = performance.now();
   el.textContent = formato(0);
   const passo = () => {
@@ -4259,7 +4387,7 @@ async function exportarHistorico() {
     partidaAtual: state,
     usuario: lerUsuario() // nome de usuário e código de recuperação
   };
-  const nome = `yam-backup-${agora.toISOString().slice(0, 10)}.json`;
+  const nome = `yam-backup-${diaDe(agora)}.json`;
   const arquivo = new File([JSON.stringify(dados, null, 2)], nome, { type: "application/json" });
 
   try {
@@ -4281,7 +4409,7 @@ async function exportarHistorico() {
     return;
   }
 
-  localStorage.setItem(CHAVE_ULTIMO_BACKUP, JSON.stringify(agora.toISOString()));
+  guardarNoAparelho(CHAVE_ULTIMO_BACKUP, agora.toISOString());
   mostrarUltimoBackup();
 }
 
@@ -4327,7 +4455,9 @@ async function importarHistorico(campo) {
   const quando = dados.exportadoEm ? ` de ${formatarData(dados.exportadoEm)}` : "";
 
   if (novas.length === 0) {
-    avisar(`Todas as ${lista.length} partidas desse backup${quando} já estão neste aparelho.`, "Nada novo para importar");
+    avisar(!lista.length ? `O backup${quando} não tem nenhuma partida.`
+      : lista.length === 1 ? `A única partida desse backup${quando} já está neste aparelho.`
+      : `Todas as ${lista.length} partidas desse backup${quando} já estão neste aparelho.`, "Nada novo para importar");
     return;
   }
   if (!await confirmar("Importar backup?",
@@ -5076,7 +5206,7 @@ function desenharGiroNaTela(tela, de, ate, atraso, duracao) {
   tela.height = TELA_DO_DADO * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const cores = coresDoDado(ctx, tela);
-  const calmo = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calmo = menosMovimento();
   const inicio = agoraMs() + atraso;
   const quadro = () => {
     if (!tela.isConnected && agoraMs() > inicio) return;
@@ -5104,8 +5234,12 @@ function giroParaFace(face, atual, voltas = { x: 0, y: 0, z: 0 }) {
 // dado de sempre, que termina a queda e quica (o giro de 0,25 s, no CSS).
 const GIRO_ATE_TROCAR = 255;
 
+// (pelo teclado) quem apertou Rolar volta para ele quando os dados param
+let focoNoRolar = false;
+
 function desenharDados(rolando = []) {
   const area = document.getElementById("dados-mesa");
+  const comFoco = [...area.children].indexOf(document.activeElement); // o dado com o foco: continua com ele
   area.innerHTML = "";
   const pontos = (alvo, face) => {
     for (let p = 0; p < 9; p++) {
@@ -5166,7 +5300,9 @@ function desenharDados(rolando = []) {
       assentado.classList.add("quicando");
       assentado.style.setProperty("--de-x", dado.style.getPropertyValue("--de-x"));
       pontos(assentado, valor);
+      const tinhaFoco = document.activeElement === dado;
       dado.replaceWith(assentado);
+      if (tinhaFoco) assentado.focus({ preventScroll: true });
     }, atraso + GIRO_ATE_TROCAR);
   });
 
@@ -5174,6 +5310,7 @@ function desenharDados(rolando = []) {
   // "toque nos dados..." só até a pessoa segurar um dado pela primeira vez
   const status = document.getElementById("dados-status");
   const botao = document.getElementById("dados-rolar");
+  if (rolando.length && document.activeElement === botao) focoNoRolar = true; // (rolando, ele fica desligado)
   if (mesa.jogada === 0) {
     status.textContent = "Toque em Rolar para começar a sua vez.";
     rotular(botao, "dado", "Rolar");
@@ -5209,6 +5346,13 @@ function desenharDados(rolando = []) {
     document.getElementById("dados-ver-dica").hidden = true;
   }
   ajustarBotoesDosDados();
+
+  if (comFoco >= 0 && area.children[comFoco]) area.children[comFoco].focus({ preventScroll: true });
+  if (focoNoRolar && !rolando.length) {
+    focoNoRolar = false;
+    const livre = [botao, marcar].find(b => !b.hidden && !b.disabled), ativo = document.activeElement;
+    if (livre && (!ativo || ativo === document.body || ativo === botao)) livre.focus({ preventScroll: true });
+  }
 }
 
 // Rolar, Marcar e a lâmpada numa fileira: se o texto não cabe (celular estreito,
@@ -5331,6 +5475,7 @@ async function atualizarApp() {
       await Promise.race([versaoNovaInstalada(registro), ate(10000)]);
     }
   } catch {}
+  await tirarEntradas();
   location.replace(`${location.pathname}?atualizado=${Date.now()}`);
 }
 
@@ -6040,12 +6185,12 @@ function ultimaJogadaFeita() {
 }
 
 // "Maria marcou 18 no 6 na descida (↓)" / "Maria riscou o F na coluna D"
-function textoDaJogada(nome, key, valor) {
+// (na barra da vez, onde cabe pouco: "Maria marcou 18 no 6 na ↓")
+function textoDaJogada(nome, key, valor, naBarra = false) {
   const [linha, col] = key.split("-").map(Number);
   const casa = linha <= 5 ? String(linha + 1) : siglaDaCasa(linha);
-  return Number(valor) === 0
-    ? `${nome} riscou o ${casa} na ${NOMES_COLUNAS[col]}`
-    : `${nome} marcou ${valor} no ${casa} na ${NOMES_COLUNAS[col]}`;
+  const coluna = naBarra && col < 2 ? "↓↑"[col] : NOMES_COLUNAS[col];
+  return Number(valor) === 0 ? `${nome} riscou o ${casa} na ${coluna}` : `${nome} marcou ${valor} no ${casa} na ${coluna}`;
 }
 
 // Anti-trapaça na sala: com "só os dados do app" ninguém digita pontos; e uma
@@ -6312,7 +6457,7 @@ async function ligarAvisos() {
   if (!avisosSuportados()) { atualizarBotaoAvisos(); return false; }
   const permissao = await Notification.requestPermission();
   if (permissao !== "granted") {
-    localStorage.setItem(CHAVE_AVISOS, "0");
+    guardarNoAparelho(CHAVE_AVISOS, 0);
     atualizarBotaoAvisos();
     ultimoAviso = Date.now();
     mostrarLegenda(["Avisos desligados", "Sem permissão para notificações. Dá para liberar nos ajustes do celular ou do navegador."]);
@@ -6325,7 +6470,7 @@ async function ligarAvisos() {
     mostrarLegenda(["Não deu para ligar os avisos", "Confira a internet e tente de novo."], "erro");
     return false;
   }
-  localStorage.setItem(CHAVE_AVISOS, "1");
+  guardarNoAparelho(CHAVE_AVISOS, 1);
   atualizarBotaoAvisos();
   if (window.familia) familia.avisosMudaram();
   ultimoAviso = Date.now();
@@ -6334,7 +6479,7 @@ async function ligarAvisos() {
 }
 
 function desligarAvisos() {
-  localStorage.setItem(CHAVE_AVISOS, "0");
+  guardarNoAparelho(CHAVE_AVISOS, 0);
   atualizarBotaoAvisos();
   if (window.familia) familia.avisosMudaram();
 }
@@ -6352,11 +6497,16 @@ atualizarBotaoAvisos();
 // não estão: aí o app avisa que dá para abrir o app instalado e usar o código.
 
 function abrirEntrarNaSala(codigo, tentativas = 0) {
+  const tentarDepois = () => setTimeout(() => abrirEntrarNaSala(codigo, tentativas + 1), 250);
   if (!window.familia) {
-    if (tentativas < 40) setTimeout(() => abrirEntrarNaSala(codigo, tentativas + 1), 250);
+    if (tentativas < 40) tentarDepois();
     return;
   }
-  if (familia.ativa()) return; // já está numa sala
+  if (familia.ativa()) { // já está numa sala: pergunta se troca (quando a sala de agora carregar)
+    if (!familia.carregada() && tentativas < 40) tentarDepois();
+    else familia.entrarPeloConvite(codigo);
+    return;
+  }
   familia.abrir("entrar");
   document.getElementById("familia-codigo").value = codigo;
 }
@@ -6455,11 +6605,29 @@ function anotarQuandoTerminou(em, codigoDesafio = null) {
   salvarHistorico();
 }
 
+// O nome para os lugares apertados (a barra da vez): só as primeiras palavras, se
+// for comprido e mais ninguém da lista ficar igual ("Guilhermina Albuquer" vira
+// "Guilhermina"; "Zé Carlos da Padaria", "Zé Carlos").
+function nomeCurto(nome, outros = []) {
+  const cortar = texto => {
+    const palavras = String(texto || "").split(" ");
+    let curto = palavras.shift();
+    while (palavras.length && `${curto} ${palavras[0]}`.length <= 14) curto += ` ${palavras.shift()}`;
+    return palavras.length ? curto.replace(/( (d[aeo]s?|e))+$/i, "") : curto;
+  };
+  const curto = cortar(nome);
+  return outros.some(o => o !== nome && cortar(o) === curto) ? nome : curto;
+}
+
 // "2026-11": o mês de uma data (no fuso do aparelho).
 function mesDe(data) {
   const d = new Date(data);
   return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
+
+// "2026-11-05": o dia de uma data, também no fuso do aparelho (o toISOString dá o
+// de Londres: depois das 21h, já é o dia seguinte).
+const diaDe = data => `${mesDe(data)}-${String(new Date(data).getDate()).padStart(2, "0")}`;
 
 const NOMES_DOS_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
   "setembro", "outubro", "novembro", "dezembro"];
@@ -6699,7 +6867,7 @@ const NEVE_DA_TELA = {
 // Em que tela a neve cai agora (null: em nenhuma).
 function telaDaNeve() {
   if (!enfeitado || typeof requestAnimationFrame !== "function" || document.visibilityState === "hidden" ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+    menosMovimento()) return null;
   if (!document.getElementById("tela-inicio").hidden) return "tela-inicio";
   return enfeitadoNoJogo && !document.getElementById("tela-jogo").hidden ? "tela-jogo" : null;
 }
@@ -6846,38 +7014,170 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("resize", () => { if (quadroDaNeve) cuidarDaNeve(); });
 conferirNatal();
 
-// ---------- teclado (computador) ----------
-// Esc fecha a janela que estiver aberta por cima (a de cima primeiro).
-const FECHAR_COM_ESC = [
+// ---------- fechar e voltar ----------
+// As janelas, da que fica por cima para a que fica por baixo, e como fechar cada
+// uma: serve para o Esc (computador) e para o voltar do Android.
+const JANELAS = [
   ["janela-pergunta", () => responder(false)],
   ["janela-perfil", () => window.familia && familia.fecharPerfil()],
   ["janela-excluir-conta", () => responderExcluir(false)],
   ["vez-reacoes", () => window.familia && familia.alternarReacoes(false)],
   ["janela-chat", () => window.familia && familia.fecharChat()],
+  ["janela-convidar", () => window.familia && familia.fecharConvites()],
   ["janela-recuperar", () => fecharRecuperar()],
   ["janela-email", () => fecharEmail()],
+  ["boas-vindas", () => fecharBoasVindas()],
   ["janela-desafiar", () => window.familia && familia.fecharDesafiar()],
   ["janela-foto", () => fecharRecorte()],
   ["janela-nome", () => fecharJanelaNome()],
   ["janela-instalar", () => fecharInstalar()],
+  ["janela-novidades", () => fecharNovidades()],
   ["janela-familia", () => window.familia && familia.fecharJanela()],
   ["janela-sala", () => fecharEscolhaSala()],
   ["janela-dados", () => fecharDados()],
   ["podio", () => fecharPodioDaTela()],
   ["familia-espera", () => window.familia && familia.fecharEspera()],
-  ["fim-de-jogo", () => fecharFimDeJogo()]
+  ["fim-de-jogo", () => fecharFimDeJogo()],
+  ["sala-espera", () => window.familia && familia.confirmarSair()], // (só fecha saindo da sala: pergunta antes)
+  ["barra-marcar", () => sairDoModoMarcar()]
 ];
+const estaAberta = id => { const el = document.getElementById(id); return !!el && !el.hidden; };
+const janelaDeCima = () => JANELAS.find(([id]) => estaAberta(id));
 
 document.addEventListener("keydown", evento => {
   if (evento.key !== "Escape" || evento.defaultPrevented) return;
-  const aberta = FECHAR_COM_ESC.find(([id]) => {
-    const el = document.getElementById(id);
-    return el && !el.hidden;
-  });
+  const aberta = janelaDeCima();
   if (!aberta) return;
   evento.preventDefault();
   aberta[1]();
 });
+
+// ---------- voltar do Android ----------
+// O botão (ou o gesto) de voltar gasta uma entrada do histórico do navegador e,
+// sem nenhuma, fecha o app. Então cada tela ou janela que abre vira uma entrada:
+// voltar fecha a de cima, e o que fecha pelo próprio app leva a entrada junto. Na
+// tela inicial não sobra nenhuma, e voltar sai do app, como em qualquer outro.
+
+// Para que tela o "Voltar" de cada uma leva, e o que ele faz.
+const VOLTAR_DA_TELA = {
+  "tela-jogo": [() => "tela-inicio", () => mostrarTela("tela-inicio")],
+  "tela-mais": [() => telaPrincipal, () => voltarParaPrincipal()],
+  "tela-historico": [() => telaPrincipal, () => voltarParaPrincipal()],
+  "tela-estatisticas": [() => "tela-historico", () => abrirHistorico()],
+  "tela-partida": [() => "tela-historico", () => voltarDaPartida()],
+  "tela-regras": [() => voltarDasRegrasPara, () => voltarDasRegras()],
+  "tela-ranking": [() => voltarDoRankingPara, () => voltarDoRanking()],
+  "tela-amigos": [() => voltarDosAmigosPara, () => voltarDosAmigos()]
+};
+
+// Quantas vezes dá para voltar até a tela inicial, sem nenhuma janela.
+function voltasAteOInicio() {
+  let voltas = JANELAS.filter(([id]) => estaAberta(id)).length;
+  if (estaAberta("boas-vindas")) voltas += slideAtual; // (volta um passo por vez)
+  let tela = telas.find(estaAberta);
+  if (tela === "tela-partida" && voltarPara) return voltas + voltasDaTabelaAberta;
+  for (const vistas = new Set(); VOLTAR_DA_TELA[tela] && !vistas.has(tela); tela = VOLTAR_DA_TELA[tela][0]()) {
+    vistas.add(tela);
+    voltas++;
+  }
+  return voltas;
+}
+
+function voltarUmPasso() {
+  const aberta = janelaDeCima();
+  if (aberta && aberta[0] === "boas-vindas" && slideAtual > 0) mostrarSlide(slideAtual - 1);
+  else if (aberta) aberta[1]();
+  else {
+    const tela = VOLTAR_DA_TELA[telas.find(estaAberta)];
+    if (tela) tela[1]();
+  }
+}
+
+let usaEntradas = /Android/i.test(String(navigator.userAgent || "")) && typeof MutationObserver === "function";
+let entradas = usaEntradas ? Number(history.state && history.state.voltas) || 0 : 0; // (recarregou com telas abertas: continuam lá)
+let tirandoEntradas = null; // o navegador ainda está tirando as que sobraram
+
+function acertarEntradas() {
+  if (!usaEntradas || tirandoEntradas) return;
+  const voltas = voltasAteOInicio();
+  while (entradas < voltas) history.pushState({ voltas: ++entradas }, "");
+  if (entradas > voltas) {
+    tirandoEntradas = setTimeout(() => { tirandoEntradas = null; }, 1000); // (se ele não avisar, segue assim mesmo)
+    history.go(voltas - entradas);
+  }
+}
+
+window.addEventListener("popstate", evento => {
+  if (!usaEntradas) return;
+  const foiOApp = !!tirandoEntradas;
+  clearTimeout(tirandoEntradas);
+  tirandoEntradas = null;
+  entradas = Number(evento.state && evento.state.voltas) || 0;
+  if (!foiOApp && entradas < voltasAteOInicio()) voltarUmPasso();
+  acertarEntradas();
+});
+
+// Antes de trocar de página (Atualizar): as entradas das telas abertas são da
+// página velha, e voltar cairia nela.
+function tirarEntradas() {
+  const quantas = entradas;
+  if (!usaEntradas) return Promise.resolve();
+  usaEntradas = false;
+  if (!quantas) return Promise.resolve();
+  return new Promise(pronto => {
+    window.addEventListener("popstate", pronto, { once: true });
+    setTimeout(pronto, 1000);
+    history.go(-quantas);
+  });
+}
+
+// ---------- o foco (teclado e leitor de tela) ----------
+// A janela que abre recebe o foco (o leitor de tela lê o título dela) e, quando
+// fecha, ele volta para o botão de onde a pessoa saiu. Digitando, ninguém tira o
+// foco do campo; e ele nunca volta sozinho para um campo (abriria o teclado).
+const aparece = el => !!el && el.isConnected && el.getClientRects().length > 0;
+
+document.addEventListener("focusin", evento => {
+  const camada = evento.target.closest && evento.target.closest(CAMADAS);
+  if (camada) focoDaCamada.set(camada, evento.target);
+});
+
+function cuidarDoFoco() {
+  const ativo = document.activeElement;
+  const perdido = !aparece(ativo) || ativo === document.body;
+  if (!perdido && digitandoTexto()) return;
+  const janela = JANELAS.map(([id]) => document.getElementById(id)).find(el => el && !el.hidden && el.matches(CAMADAS));
+  if (janela ? !perdido && janela.contains(ativo) : !perdido) return;
+  const antes = focoDaCamada.get(janela || document.getElementById(telas.find(estaAberta)));
+  if (aparece(antes) && !antes.matches("input, textarea, select")) antes.focus({ preventScroll: true });
+  else if (janela) {
+    const caixa = janela.matches("[role]") ? janela : janela.querySelector('[role="dialog"], [role="alertdialog"]');
+    if (!caixa) return;
+    caixa.tabIndex = -1;
+    caixa.focus({ preventScroll: true });
+  }
+}
+
+if (typeof MutationObserver === "function") {
+  const abertas = new Set();
+  const observador = new MutationObserver(mudancas => {
+    for (const { target: el } of mudancas) {
+      if (el.hidden) abertas.delete(el);
+      else if (!abertas.has(el)) {
+        abertas.add(el);
+        // abriu de novo: o foco começa do começo (e não de onde parou da outra vez)
+        if (el.matches(".janela, .fim-de-jogo, .boas-vindas") && !el.contains(document.activeElement)) focoDaCamada.delete(el);
+      }
+    }
+    cuidarDoFoco();
+    acertarEntradas();
+  });
+  [...JANELAS.map(([id]) => id), ...telas].forEach(id => {
+    observador.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
+  });
+  observador.observe(document.getElementById("bv-pontos"), { subtree: true, attributes: true, attributeFilter: ["class"] }); // os passos das boas-vindas
+  acertarEntradas();
+}
 
 // chegou até aqui: o app carregou inteiro (o index.html confere)
 window.yamCarregado = true;

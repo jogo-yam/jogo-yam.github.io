@@ -7,7 +7,7 @@
   --fundo: #f4ecd8;           /* a sala em volta da mesa */
   --superficie: #fffaf0;      /* papel da folha de pontos */
   --texto: #3a2a17;
-  --texto-suave: #7a6649;
+  --texto-suave: #766245;
   --borda-forte: #b9a275;     /* moldura da tabela e fim de seção */
   --borda: #e3d4b0;
   --nome: #fbf4e4;            /* coluna com o nome das jogadas */
@@ -28,8 +28,11 @@
   --sombra-botao: #bea672;    /* "chão" dos botões */
   --borda-botao: #d4bf92;
   --risco: #d6c49c;           /* listras da casa riscada */
-  --riscado-texto: #9a8763;
+  --riscado-texto: #7f6d4a;
   --perigo: #b3261e;
+  --perigo-cheio: #b3261e;    /* fundo vermelho com letra branca (contadores) */
+  --ouro-texto: #8a5d00;      /* dourado que dá para ler em cima do papel */
+  --tom-bonus: 55%;           /* quanto de dourado tem a casa do bônus garantido */
   color-scheme: light;
 }
 
@@ -60,8 +63,11 @@
     --sombra-botao: #0a0b0a;
     --borda-botao: #4a4136;
     --risco: #3a332b;
-    --riscado-texto: #8a7f6a;
+    --riscado-texto: #9c907a;
     --perigo: #ff7b6b;
+    --perigo-cheio: #cc3a2d;
+    --ouro-texto: #f0b840;
+    --tom-bonus: 75%;
     color-scheme: dark;
   }
 }
@@ -91,8 +97,11 @@
   --sombra-botao: #0a0b0a;
     --borda-botao: #4a4136;
   --risco: #3a332b;
-  --riscado-texto: #8a7f6a;
+  --riscado-texto: #9c907a;
   --perigo: #ff7b6b;
+  --perigo-cheio: #cc3a2d;
+  --ouro-texto: #f0b840;
+  --tom-bonus: 75%;
   color-scheme: dark;
 }
 
@@ -721,7 +730,8 @@ body {
 :root[data-letra="grande"] input { font-size: 21px; }
 :root[data-letra="grande"] .total-geral td { font-size: 21px; }
 :root[data-letra="grande"] .dica-bonus { font-size: 11px; }
-:root[data-letra="grande"] .total-geral td.mpb { font-size: 17px; white-space: nowrap; }
+:root[data-letra="grande"] .dica-bonus.perdido { font-size: 12px; }
+:root[data-letra="grande"] .total-geral td.mpb { font-size: clamp(14px, 4.7vw, 17px); }
 :root[data-letra="grande"] button { font-size: 18px; }
 :root[data-letra="grande"] .dica { font-size: 15px; }
 :root[data-letra="grande"] .legenda { font-size: 17px; }
@@ -984,6 +994,7 @@ tr.fim-secao td {
 .total-geral td:not(.mpb) {
   font-size: 26px;
 }
+.total-geral td.mpb { font-size: clamp(14px, 4.7vw, 18px); white-space: nowrap; } /* "TOTAL GERAL" numa linha só */
 
 /* ---------- botões ---------- */
 
@@ -1141,9 +1152,8 @@ button:disabled:active { box-shadow: none; transform: none; }
 .sala-info {
   color: var(--texto-suave);
   font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .sala-info.venceu {
@@ -1303,7 +1313,7 @@ tbody tr td.piscar {
 }
 
 .fim-de-jogo.recorde .fim-total span {
-  color: #c98a00;
+  color: var(--ouro-texto);
 }
 
 .fim-recorde {
@@ -1365,22 +1375,21 @@ tbody tr td.piscar {
 }
 
 .dica-bonus.perdido {
-  color: var(--perigo);
-  opacity: 0.8;
+  font-size: 11px;
   white-space: normal; /* "sem bônus" quebra em duas linhas e não vaza da casa */
 }
 
 /* total de coluna ainda sem jogada */
 /* (só a letra fica clara: com opacity a borda de baixo apagava junto) */
 tr td.total-vazio {
-  color: color-mix(in srgb, var(--texto-suave) 60%, transparent);
+  color: color-mix(in srgb, var(--texto-suave) 85%, var(--texto));
   font-weight: normal;
 }
 
 /* bônus garantido: a casa fica dourada */
 tr.total td.bonus-ok {
   color: var(--foco-texto);
-  background: color-mix(in srgb, var(--foco) 55%, var(--calculado));
+  background: color-mix(in srgb, var(--foco) var(--tom-bonus), var(--calculado));
 }
 
 /* ---------- backup ---------- */
@@ -1456,6 +1465,23 @@ button:disabled {
 .legenda .acao-legenda {
   pointer-events: auto;
 }
+
+/* O toque no ícone vale para o botão: na sala os ícones são refeitos a cada
+   novidade, e um toque começado num deles se perdia. */
+button .icone { pointer-events: none; }
+
+/* Botões pequenos: o desenho continua compacto (a tabela precisa do espaço), mas
+   o toque pega também uma faixa em volta deles. */
+.cabecalho-jogo button, .familia-barra button, .barra-vez > button,
+button.podio-nome, .novidade-link, .dica-email .link { position: relative; }
+.cabecalho-jogo button::after, .familia-barra button::after, .barra-vez > button::after,
+button.podio-nome::after, .novidade-link::after, .dica-email .link::after {
+  content: "";
+  position: absolute;
+  inset: -5px -3px;
+}
+.novidade-link::after, .dica-email .link::after { inset: -12px -4px; }
+button.podio-nome::after { inset: -48px -12px -22px; } /* a ficha, o nome e os pontos */
 
 /* ---------- estatísticas ---------- */
 
@@ -1635,7 +1661,7 @@ button:disabled {
 
 #tableBody td.pode-marcar input::placeholder {
   color: var(--texto);
-  opacity: 0.5;
+  opacity: 0.72;
   font-weight: 700;
 }
 
@@ -1774,13 +1800,14 @@ button:disabled {
   overflow: visible;
 }
 
+.grafico-desenho { position: relative; }
+.grafico svg { touch-action: pan-y; cursor: pointer; } /* o dedo de lado passa de partida em partida; para cima, rola a página */
 .grafico .grade { stroke: var(--borda); stroke-width: 1; }
-.grafico .eixo { fill: var(--texto-suave); font-size: 10px; }
+.grafico .eixo { fill: var(--texto-suave); font-size: 11.5px; }
 .grafico .linha { fill: none; stroke: var(--grafico); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .grafico .area { fill: var(--grafico); opacity: 0.1; }
 .grafico .ponto { fill: var(--grafico); stroke: var(--superficie); stroke-width: 2; }
-.grafico .rotulo-recorde { fill: var(--texto); font-size: 11px; font-weight: bold; }
-.grafico .alvo { fill: transparent; cursor: pointer; }
+.grafico .rotulo-recorde { fill: var(--texto); font-size: 11.5px; font-weight: bold; }
 
 .dica-grafico {
   position: absolute;
@@ -1793,6 +1820,8 @@ button:disabled {
   white-space: nowrap;
   pointer-events: none;
 }
+
+.estatisticas .bloco h2 + :not(.subtitulo) { margin-top: 10px; }
 
 /* barras por coluna */
 .barras {
@@ -1902,12 +1931,14 @@ button:disabled {
 .logo-dado circle { fill: #ffffff; }
 
 .cabecalho-jogo button {
+  min-height: 36px;
   padding: 5px 12px;
   font-size: 14px;
   border-width: 1px;
 }
 
 .cabecalho-jogo .botao-icone {
+  min-width: 40px;
   padding: 4px 9px;
   font-size: 17px;
   line-height: 1.2;
@@ -2060,6 +2091,8 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
   background: rgba(0, 0, 0, 0.5);
 }
 
+[role="dialog"]:focus, [role="alertdialog"]:focus { outline: none; } /* (o foco entra na janela para o leitor de tela; o desenho não muda) */
+
 .janela-caixa {
   width: 100%;
   max-width: 360px;
@@ -2087,6 +2120,8 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
   text-align: left;
   background: var(--fundo);
 }
+
+::placeholder { color: var(--texto-suave); opacity: 1; }
 
 .janela-caixa input:focus {
   border-color: var(--acento);
@@ -2117,6 +2152,8 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
 
 .familia-barra button {
   flex-shrink: 0;
+  min-width: 48px;
+  min-height: 34px;
   padding: 5px 10px;
   font-size: 13px;
   border-width: 1px;
@@ -2126,7 +2163,7 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
 .barra-vez {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   max-width: 700px;
   margin: 0 auto 8px;
@@ -2156,6 +2193,12 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
   white-space: nowrap;
 }
 
+#vez-quem:has(.vez-nome) { display: flex; }
+.vez-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vez-jogada { flex: none; white-space: pre; }
+/* com os dados da pessoa já rolando e pouco espaço (celular estreito, botão Pular): sai o "Vez de", fica o nome */
+.vez-info { container-type: inline-size; }
+@container (max-width: 235px) { #vez-quem:has(.vez-jogada) .vez-de { display: none; } }
 .vez-info strong { font-size: 15px; }
 .vez-info small { font-size: 12px; color: var(--texto-suave); }
 
@@ -2197,6 +2240,7 @@ button.bolinha-mesa:active { transform: scale(0.92); box-shadow: none; }
 
 .barra-vez button {
   flex-shrink: 0;
+  min-height: 36px;
   padding: 6px 10px;
   font-size: 14px;
   border-width: 1px;
@@ -2394,17 +2438,25 @@ button.link {
 
 /* pódio */
 .podio-caixa {
+  display: flex;
+  flex-direction: column;
   max-width: 400px;
   max-height: calc(100dvh - 40px);
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
 }
+/* o pódio e os destaques rolam; os botões ficam sempre à vista */
+.podio-rolagem { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px 20px 14px; }
+.podio-botoes { flex: none; padding: 14px 20px 20px; border-top: 1px solid var(--borda); }
 
 .podio {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--degraus, 3), minmax(0, 1fr));
   align-items: end;
   gap: 6px;
-  margin: 16px 0 12px;
+  width: calc(var(--degraus, 3) * 33.4%); /* com dois, os degraus têm a largura de sempre e ficam no meio */
+  max-width: 100%;
+  margin: 16px auto 12px;
 }
 
 .degrau {
@@ -2421,9 +2473,11 @@ button.link {
   margin-top: 4px;
   font-weight: bold;
   font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance; /* nome comprido: em duas linhas, inteiro */
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 button.podio-nome {
@@ -2459,7 +2513,7 @@ button.podio-nome {
 }
 
 .podio-revanche-info {
-  margin: 12px 0 0;
+  margin: 0 0 10px;
   font-weight: 600;
 }
 
@@ -2491,10 +2545,9 @@ button.podio-nome {
   font-weight: bold;
 }
 
-.degrau.pos-1 .bloco-degrau { height: 110px; background: #c98a00; }
+.degrau.pos-1 .bloco-degrau { height: 110px; background: #bb7e00; }
 .degrau.pos-2 .bloco-degrau { height: 80px; }
 .degrau.pos-3 .bloco-degrau { height: 60px; }
-.degrau.vazio { visibility: hidden; }
 
 .degrau.eu .podio-nome { color: var(--acento); }
 
@@ -2516,7 +2569,8 @@ button.podio-nome {
 }
 
 .podio-lista .pos { width: 32px; font-weight: bold; color: var(--texto-suave); }
-.podio-lista .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podio-lista .nome { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
+.podio-lista .pts { flex: none; }
 .podio-lista .pts { font-weight: bold; }
 .podio-lista li.eu .nome { color: var(--acento); font-weight: bold; }
 .podio-lista li.nao-terminou { color: var(--texto-suave); }
@@ -2680,6 +2734,7 @@ button.podio-nome {
 /* ---------- reações na sala ---------- */
 
 .barra-vez .vez-reagir {
+  min-width: 40px;
   padding: 5px 7px;
   line-height: 1;
 }
@@ -2700,6 +2755,7 @@ button.podio-nome {
 .barra-vez .vez-reacoes button {
   flex: 1 1 0;
   min-width: 0;
+  min-height: 42px;
   padding: 6px 0;
   border: 1px solid var(--borda);
   border-radius: 10px;
@@ -2802,6 +2858,7 @@ button.podio-nome {
   padding: 0;
   list-style: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* nome comprido quebra a linha, em vez de empurrar os pontos para fora */
   gap: 6px;
   align-content: start;
 }
@@ -2843,7 +2900,7 @@ button.podio-nome {
   min-width: 0;
   line-height: 1.25;
 }
-.ranking-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.ranking-info strong { overflow-wrap: anywhere; font-size: 16px; line-height: 1.2; }
 .ranking-info small { color: var(--texto-suave); font-size: 12px; }
 
 .ranking-pontos { flex-shrink: 0; font-size: 20px; font-weight: 800; }
@@ -2876,7 +2933,7 @@ button.podio-nome {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--perigo);
+  background: var(--perigo-cheio);
   color: #ffffff;
   font-size: 11px;
   font-weight: 800;
@@ -2933,12 +2990,19 @@ button.podio-nome {
   background: var(--destaque);
   color: var(--destaque-texto);
 }
-.chat-msg.so-emoji .chat-balao { background: none; padding: 0 2px; font-size: 34px; line-height: 1.1; }
+.chat-msg.so-emoji .chat-balao { background: none; padding: 0 2px; }
+.chat-msg.so-emoji .chat-texto { font-size: 34px; line-height: 1.1; }
+.chat-nome { display: block; margin-bottom: 1px; font-size: 13px; font-weight: 800; color: var(--acento); }
+/* a hora no canto do balão: na linha do texto, se couber; senão, embaixo */
+.chat-hora { float: right; margin: 5px 0 -2px 10px; font-size: 11.5px; font-weight: 600; line-height: 1.3; color: color-mix(in srgb, var(--texto-suave) 80%, var(--texto)); font-variant-numeric: tabular-nums; }
+.chat-msg.eu:not(.so-emoji) .chat-hora { color: var(--destaque-suave); }
+.chat-msg.so-emoji .chat-hora { float: none; margin: 0 0 0 4px; }
 
 .chat-reacoes { display: flex; gap: 4px; margin: 8px 0; }
 .chat-reacoes button {
   flex: 1 1 0;
   min-width: 0;
+  min-height: 42px;
   padding: 6px 0;
   border: 1px solid var(--borda);
   border-radius: 10px;
@@ -3027,7 +3091,7 @@ button.podio-nome {
 .inicio-grande span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .inicio-grande strong { font-size: 19px; }
 /* "Começar outra partida", embaixo do Continuar partida */
-.inicio-outra { align-self: flex-end; margin: -4px 2px 0; padding: 4px 6px; font-size: 14px; }
+.inicio-outra { align-self: flex-end; margin: -11px 2px -8px; padding: 11px 6px 12px; font-size: 14px; }
 .inicio-grande small { font-size: 13.5px; font-weight: 400; opacity: 0.85; }
 
 .inicio-grade {
@@ -3092,27 +3156,41 @@ button.podio-nome {
 @keyframes emoji-festa    { 0% { transform: scale(0.3) rotate(-40deg); } 55% { transform: scale(1.4) rotate(15deg); } 100% { transform: scale(1.15) rotate(0deg); } }
 @keyframes emoji-surpreso { 0% { transform: scale(0.4); } 60% { transform: scale(1.45); } 100% { transform: scale(1.15); } }
 
-/* mensagem do chat subindo: balão com o texto */
-.reacao-mensagem { animation-duration: 3.4s; }
-/* a mensagem sobe solta, como um emoji: só o texto, com contorno para ler em cima da tabela */
+/* mensagem do chat subindo, como um emoji: o texto num balão, para ler em cima da
+   tabela. O tempo, a espera e o quanto sobe vêm do app (todas na mesma velocidade). */
+.reacao-mensagem { width: max-content; animation: mensagem-subir 4s linear both; }
+@keyframes mensagem-subir {
+  0%   { opacity: 0; transform: translate(calc(-50% + var(--x, 0px)), 0) scale(0.6); }
+  6%   { opacity: 1; transform: translate(calc(-50% + var(--x, 0px)), calc(var(--sobe, -200px) * 0.06)) scale(1.06); }
+  10%  { transform: translate(calc(-50% + var(--x, 0px)), calc(var(--sobe, -200px) * 0.1)) scale(1); }
+  88%  { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x, 0px) + var(--deriva, 0px)), var(--sobe, -200px)) scale(1); }
+}
+.reacao-balao {
+  padding: 8px 13px;
+  border-radius: 18px 18px 18px 5px;
+  background: var(--superficie);
+  color: var(--texto);
+  box-shadow: 0 0 0 1px var(--borda-forte), 0 4px 14px rgba(0, 0, 0, 0.35);
+}
 .reacao-texto {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
-  max-width: min(260px, 80vw);
+  max-width: min(260px, calc(100vw - 110px));
   overflow: hidden;
-  color: var(--texto);
-  font-size: 20px;
-  font-weight: 800;
-  line-height: 1.2;
-  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
   overflow-wrap: anywhere;
-  text-shadow: 0 0 3px var(--fundo), 0 0 3px var(--fundo), 0 0 6px var(--fundo), 0 1px 1px var(--fundo);
 }
+:root[data-letra="grande"] .reacao-texto { font-size: 20px; }
 
 @media (prefers-reduced-motion: reduce) {
   .reacao-palmas, .reacao-risada, .reacao-bravo, .reacao-chorando, .reacao-coco, .reacao-surpreso, .reacao-festa { animation: none; }
+  .reacao-mensagem { animation-name: mensagem-parada; } /* aparece e some no lugar, uma de cada vez */
 }
+@keyframes mensagem-parada { 0%, 100% { opacity: 0; } 6%, 88% { opacity: 1; } }
 
 /* lembrete: sua vez faz tempo, a barra pisca */
 .barra-vez.chamando { animation: chamar-vez 0.5s ease-in-out 4; }
@@ -3174,8 +3252,8 @@ thead th { border-right-color: rgba(255, 255, 255, 0.18); font-size: 19px; }
 /* dadinhos de quem está jogando: marfim, com sombra de dado de verdade */
 .dado-mini > rect { fill: var(--dado); stroke: var(--dado-sombra); stroke-width: 1; }
 .dado-mini > circle { fill: var(--dado-pinta); }
-/* segurado: como o dado grande, dourado em volta, com um tom dourado e o cadeadinho */
-.dado-mini.segurado > rect { stroke: var(--foco); stroke-width: 3; fill: color-mix(in srgb, var(--dado) 78%, var(--foco)); }
+/* segurado: como o dado grande, dourado em volta, com um tom dourado (nos claros) e o cadeadinho */
+.dado-mini.segurado > rect { stroke: var(--foco); stroke-width: 3; fill: color-mix(in srgb, var(--foco) var(--tom-segurado), var(--dado)); }
 .dado-mini { overflow: visible; }
 .mini-trava circle { fill: var(--foco); stroke: var(--foco-sombra); stroke-width: 0.8; }
 .mini-trava use { fill: none; stroke: var(--foco-texto); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -3220,11 +3298,6 @@ thead th { border-right-color: rgba(255, 255, 255, 0.18); font-size: 19px; }
   height: 100%;
   border-radius: 3px;
   background: var(--acento);
-}
-
-.dica-bonus.perdido {
-  color: var(--texto-suave);
-  opacity: 0.75;
 }
 
 /* ---------- comemoração grande: YAM e bônus ---------- */
@@ -3343,7 +3416,11 @@ button.pilula-textura:active { transform: scale(0.94); box-shadow: none; }
   --dado-fundo: var(--dado);
   --dado-sombra: var(--marfim-sombra);
   --dado-pinta: var(--pinta);
+  --tom-segurado: 20%; /* quanto do dourado entra no dado segurado */
 }
+/* nos dados coloridos, não: dourado por cima de azul, roxo ou verde vira cinza
+   (a moldura dourada, o cadeado e o dado mais alto já mostram que está segurado) */
+:root[data-dados]:not([data-dados="classico"]) { --tom-segurado: 0%; }
 :root[data-dados="vermelho"] {
   --dado: #c8202f;
   --dado-fundo: radial-gradient(circle at 30% 22%, #f0606b, #c8202f 55%, #a5131f);
@@ -3481,7 +3558,7 @@ button.bolinha-dado i:nth-child(3) { grid-area: 3 / 3; }
   text-align: center;
 }
 .pilha-coluna { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.pilha-posicao { font: 600 15px var(--letra-titulo); color: var(--foco); margin-bottom: 4px; }
+.pilha-posicao { font: 600 15px var(--letra-titulo); color: color-mix(in srgb, var(--foco) 50%, #ffffff); margin-bottom: 4px; }
 .pilha { display: flex; flex-direction: column-reverse; align-items: center; }
 .pilha-ficha {
   width: 46px;
@@ -3496,13 +3573,13 @@ button.bolinha-dado i:nth-child(3) { grid-area: 3 / 3; }
 .pilha-nome {
   max-width: 100%;
   margin-top: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 15px;
+  line-height: 1.2;
+  text-wrap: balance; /* nome comprido: em duas linhas, inteiro */
 }
 .pilha-pontos { font: 600 14px var(--letra-titulo); color: var(--destaque-suave); }
-.pilha-coluna.eu .pilha-nome { color: var(--foco); }
+.pilha-coluna.eu .pilha-nome { color: color-mix(in srgb, var(--foco) 50%, #ffffff); }
 .item-ranking .avatar { font-size: 15px; margin: 0; }
 
 @media (prefers-reduced-motion: reduce) { .degrau-1 .ficha { animation: none; } }
@@ -3557,7 +3634,7 @@ td.mudou { animation: mudou 0.7s ease-out; }
   min-width: 0;
 }
 .dif-recorde { font-size: 12px; font-weight: 700; color: var(--texto-suave); white-space: nowrap; }
-.dif-recorde.recorde { color: #c98a00; }
+.dif-recorde.recorde { color: var(--ouro-texto); }
 /* a lista só rola para cima e para baixo */
 .lista-historico { overflow-x: hidden; overscroll-behavior: contain; }
 .ficha .icone { margin: 0; vertical-align: 0; }
@@ -3769,11 +3846,14 @@ td.mudou { animation: mudou 0.7s ease-out; }
 .grafico .grade { stroke: rgba(255, 255, 255, 0.14); }
 .grafico .eixo { fill: var(--destaque-suave); }
 .grafico .linha { stroke: #fffaf0; stroke-width: 2.5; }
+.grafico .muitas .linha { stroke-width: 1.5; }
+.grafico .mira { stroke: #fffaf0; stroke-width: 1; opacity: 0.6; }
 .grafico .area { fill: #fffaf0; opacity: 0.12; }
 .grafico .ponto { fill: #fffaf0; stroke: var(--destaque); }
 .grafico .rotulo-recorde { fill: #fffaf0; }
 .grafico .media { stroke: var(--foco); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.9; }
-.grafico .rotulo-media { fill: var(--foco); font-size: 10px; font-weight: 700; }
+.legenda-media { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 0 14px 4px 0; font-size: 12px; font-weight: 600; color: var(--destaque-texto); }
+.legenda-media::before { content: ""; width: 22px; border-top: 2px dashed var(--foco); }
 .grafico .ficha-corpo { fill: #d99a12; stroke: rgba(0, 0, 0, 0.3); stroke-width: 1; }
 .grafico .ficha-listras { fill: none; stroke: #fff3cf; stroke-width: 3; stroke-dasharray: 2.2 3.69; }
 .grafico .ficha-anel { fill: none; stroke: #fff3cf; stroke-width: 1; }
@@ -3853,7 +3933,7 @@ button.bolinha-mesa:not(.bolinha-dado) {
 .foto-botoes button:not(.link) { padding: 6px 14px; font-size: 15px; }
 
 /* mensagem do chat subindo na tela: a bolinha (foto ou inicial) do lado do texto */
-.reacao-linha { display: flex; align-items: center; gap: 8px; }
+.reacao-linha { display: flex; align-items: flex-end; gap: 8px; }
 .reacao-linha .avatar {
   width: 34px;
   height: 34px;
@@ -3861,7 +3941,6 @@ button.bolinha-mesa:not(.bolinha-dado) {
   font-size: 16px;
   box-shadow: 0 0 0 2px var(--superficie), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
-.reacao-linha .reacao-texto { text-align: left; }
 .reacao > .avatar {
   width: 30px;
   height: 30px;
@@ -3962,12 +4041,13 @@ button.botao-dados.sua-vez { animation: dados-chamando 1.1s ease-in-out infinite
 /* antes de rolar: o dado inteiro (sem ver a mesa através dele), só os pontos
    apagadinhos, que ainda são os da vez de antes */
 .dado.parado i { opacity: 0.3; }
-/* segurado: sobe, fica dourado em volta e com um tom dourado, e ganha um cadeado.
+/* segurado: sobe, fica dourado em volta e (nos claros) com um tom dourado, e ganha um cadeado.
    O tom vai numa camada por cima: misturar a cor com --dado-fundo não dá quando
    ele é um degradê (os dados coloridos e o Clássico), e o dado ficava transparente. */
 .dado.segurado {
   transform: translateY(-8px);
-  background: linear-gradient(color-mix(in srgb, var(--foco) 20%, transparent), color-mix(in srgb, var(--foco) 20%, transparent)), var(--dado-fundo);
+  --tom: color-mix(in srgb, var(--foco) var(--tom-segurado), transparent);
+  background: linear-gradient(var(--tom), var(--tom)), var(--dado-fundo);
   box-shadow: 0 0 0 3px var(--foco), 0 6px 0 var(--foco-sombra), 0 12px 16px rgba(0, 0, 0, 0.35);
 }
 .dado-trava {
@@ -4135,10 +4215,11 @@ tbody td.riscando::after {
 .confronto-lado.vencendo .ficha { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3), 0 0 0 3px var(--foco), 0 3px 0 rgba(0, 0, 0, 0.3); }
 .confronto-lado strong {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance; /* nome comprido: em duas linhas, inteiro */
 }
 .lista-confrontos li.confronto .placar {
   grid-area: placar;
@@ -4214,12 +4295,25 @@ tbody td.riscando::after {
 .total-oculto .total-numero { display: none; }
 .total-oculto .total-escondido { display: inline; }
 
+/* celular bem estreito (320px), também com a letra maior: o topo da tabela, a
+   barra da sala e o total sem encostar um no outro */
+@media (max-width: 345px) {
+  .cabecalho-jogo, .familia-barra { column-gap: 4px; }
+  :is(:root, :root[data-letra]) .cabecalho-jogo #botao-sala { padding: 5px 6px; font-size: 13px; white-space: nowrap; }
+  .cabecalho-jogo #botao-sala .icone { display: none; }
+  .familia-barra button { min-width: 40px; padding: 5px 7px; }
+  :is(:root, :root[data-letra]) .total-geral #total-geral-final[data-rodadas] { padding: 0 78px 0 40px; font-size: 26px; }
+  :is(:root, :root[data-letra]) #total-geral-final[data-rodadas]::before { right: 6px; font-size: 10px; }
+  :is(:root, :root[data-letra]) #total-geral-final[data-rodadas]::after { right: 6px; font-size: 13px; }
+  #total-geral-final .ocultar-total { left: 1px; }
+}
+
 /* ---------- amigos ---------- */
 .amigos { flex: 0 1 auto; min-height: 0; overflow: auto; width: 100%; max-width: 700px; margin: 0 auto; padding-bottom: 8px; }
 .amigos-dica { margin: 4px 2px 10px; text-align: left; }
 .amigos-eu { margin: 0 2px 12px; font-size: 15px; color: var(--texto-suave); }
 .amigos-eu strong { color: var(--texto); }
-.adicionar-amigo { display: flex; gap: 8px; margin: 0 0 6px; }
+.adicionar-amigo { display: flex; gap: 8px; margin: 0 0 12px; }
 .adicionar-amigo input {
   flex: 1;
   min-width: 0;
@@ -4234,12 +4328,16 @@ tbody td.riscando::after {
 }
 .adicionar-amigo input:focus { border-color: var(--acento); outline: none; }
 .adicionar-amigo button { flex: none; margin: 0; }
-.amigos-erro { min-height: 0; margin: 0 0 6px; }
+.amigos-erro { min-height: 0; margin: -4px 0 10px; }
 .amigos-erro:empty, .amigos-status:empty { display: none; }
 .amigos .bloco h2 { margin-bottom: 8px; }
 .lista-amigos { max-height: none; overflow: visible; margin-bottom: 4px; }
 .lista-amigos .jogador-sala { min-width: 0; }
+#lista-pedidos li, #lista-desafios li { flex-wrap: wrap; row-gap: 2px; }
+#lista-pedidos .jogador-sala, #lista-desafios .jogador-sala { flex: 1 1 170px; }
+#lista-pedidos .botoes-amigo, #lista-desafios .botoes-amigo { margin-left: auto; }
 .nome-amigo { display: flex; flex-direction: column; min-width: 0; }
+.nome-amigo .nome-sala { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
 .nome-amigo small { font-size: 12px; font-weight: 600; color: var(--texto-suave); }
 .nome-amigo small.presenca.on { color: var(--acento); } /* "online", junto do pontinho verde */
 
@@ -4260,7 +4358,7 @@ button.mais-pessoa {
 .lista-amigos li { gap: 4px; }
 .chat-msg.tocavel { cursor: pointer; }
 .convidar-online { margin: 0 0 10px; }
-.link-excluir-conta { display: block; margin: 14px auto 0; padding: 6px; font-size: 14px; }
+.link-excluir-conta { display: block; margin: 0 auto; padding: 12px; font-size: 14px; }
 
 /* estatísticas: média por casa */
 .tabela-casas { width: 100%; height: auto; border-collapse: collapse; table-layout: auto; font-size: 14px; }
@@ -4273,7 +4371,7 @@ button.mais-pessoa {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.tabela-casas th { font-size: 12px; font-weight: 700; color: var(--texto-suave); background: none; position: static; }
+.tabela-casas th { font-size: 12px; font-weight: 700; color: var(--texto-suave); background: none; box-shadow: none; position: static; cursor: default; }
 .tabela-casas th:first-child, .tabela-casas td:first-child { text-align: left; font-weight: 600; }
 .tabela-casas tr:last-child td { border-bottom: none; }
 .tabela-casas td.mais-riscada { color: var(--perigo); font-weight: 700; }
@@ -4296,7 +4394,8 @@ button.mais-pessoa {
 .botoes-amigo { display: flex; flex: none; align-items: center; gap: 4px; }
 .lista-amigos button.link { min-height: 36px; padding: 6px 8px; font-size: 14px; color: var(--texto-suave); }
 .lista-amigos button.botao-desafiar { flex: none; margin-left: auto; min-height: 36px; padding: 6px 12px; font-size: 14px; }
-.perfil-desfazer { margin-top: 4px; font-size: 14px; color: var(--texto-suave); }
+.perfil-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 14px; margin-top: 4px; }
+.perfil-links button.link { min-height: 40px; font-size: 14px; color: var(--texto-suave); }
 .amigos-contador {
   display: inline-block;
   min-width: 20px;
@@ -4304,7 +4403,7 @@ button.mais-pessoa {
   margin-left: 8px;
   padding: 0 6px;
   border-radius: 10px;
-  background: var(--perigo);
+  background: var(--perigo-cheio);
   color: #ffffff;
   font-size: 12px;
   font-weight: 800;
@@ -4314,6 +4413,7 @@ button.mais-pessoa {
 }
 .amigos-contador:empty { display: none; }
 .ranking-sem-amigos { display: block; margin: 4px auto 16px; }
+.criar-nome { display: block; margin: 4px auto 16px; }
 .convidar-amigos { display: block; margin: -4px auto 10px; }
 
 /* ---------- convidar para a sala (quem já tem o app) ---------- */
@@ -4381,11 +4481,11 @@ button.faixa-desafio {
 button.faixa-desafio[hidden] { display: none; }
 button.faixa-desafio:active { transform: scale(0.98); box-shadow: none; }
 .faixa-desafio .icone:last-child { margin: 0; opacity: 0.7; }
-.desafiar-como { align-self: flex-start; margin: -2px 0 8px; padding: 2px 0; font-size: 14px; }
+.desafiar-como { align-self: flex-start; margin: -10px 0 -2px; padding: 10px 0 12px; font-size: 14px; }
 .novidade-link { display: inline; padding: 0; font-size: inherit; font-weight: 700; box-shadow: none; }
 .fim-desafio { margin: 4px 0 0; font-weight: 700; }
 /* desafios para jogar, em cima no histórico */
-.historico-desafios { margin-bottom: 10px; }
+.historico-desafios { max-width: 700px; margin: 0 auto 10px; }
 .historico-desafios h2 { margin-bottom: 8px; }
 
 /* dica de jogada (janela dos dados) */
@@ -4398,7 +4498,7 @@ button.faixa-desafio:active { transform: scale(0.98); box-shadow: none; }
   font-size: 14px;
   line-height: 1.4;
 }
-.dados-dica button.link { display: block; margin: 6px auto 0; padding: 4px 8px; font-weight: 700; }
+.dados-dica button.link { display: block; margin: 0 auto -6px; padding: 10px 14px; font-weight: 700; }
 .dados-dica .dica-icone .icone { margin-right: 4px; vertical-align: -3px; color: var(--acento); }
 
 /* perfil do amigo */
@@ -4429,7 +4529,6 @@ button.faixa-desafio:active { transform: scale(0.98); box-shadow: none; }
 .perfil-numeros span { font-size: 12px; font-weight: 700; color: var(--texto-suave); }
 .perfil-numeros small { font-size: 11px; color: var(--texto-suave); }
 .perfil-dica { margin: 0 0 12px; font-size: 13px; }
-.caixa-perfil .fim-acoes button.mais-pessoa { flex: 0 0 auto; }
 
 /* entrar também com email (em Mais) */
 .dica-email .link { display: inline; min-height: 0; padding: 0 2px; font-size: inherit; }

@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=179">
+  <link rel="manifest" href="manifest.json?v=180">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-mesa-32.png">
   <link rel="apple-touch-icon" href="icone-mesa-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/fredoka.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=179">
+  <link rel="stylesheet" href="style.css?v=180">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -466,6 +466,7 @@
     </form>
     <p id="amigos-erro" class="familia-erro amigos-erro" role="alert"></p>
     <p id="amigos-status" class="dica amigos-status" role="status"></p>
+    <button id="amigos-criar-nome" class="principal criar-nome" onclick="criarNomeDeUsuario(() => familia.abrirAmigos())" hidden>Escolher meu nome</button>
     <div id="amigos-pedidos" class="bloco" hidden>
       <h2>Pedidos de amizade</h2>
       <ul id="lista-pedidos" class="convidar-lista lista-amigos"></ul>
@@ -506,7 +507,7 @@
           <small>Aparece no lugar da sua inicial para quem joga com você.</small>
           <div class="foto-botoes">
             <button id="botao-foto" onclick="escolherFoto()">Escolher foto</button>
-            <button id="botao-tirar-foto" class="link" onclick="tirarFoto()" hidden>Tirar foto</button>
+            <button id="botao-remover-foto" class="link" onclick="removerFoto()" hidden>Remover foto</button>
           </div>
         </div>
         <input id="campo-foto" type="file" accept="image/*" hidden onchange="fotoEscolhida(this)">
@@ -529,7 +530,6 @@
         para ele (olhe também o spam). <button class="link" onclick="reenviarConfirmacao()">Reenviar</button> ·
         <button class="link" onclick="abrirEmail('trocar')">Trocar o email</button></p>
       <button id="link-recuperar" class="link link-recuperar" onclick="abrirRecuperar()">Já tem nome de usuário? Entrar</button>
-      <button id="botao-excluir-conta" class="link perigo link-excluir-conta" onclick="excluirMinhaConta()" hidden>Excluir minha conta</button>
       <div class="linha-tema">
         <span>Modo escuro</span>
         <button id="botao-tema" class="tema" role="switch" aria-checked="false"
@@ -628,16 +628,18 @@
         <li>Nome de usuário e email são opcionais. O email só serve para você entrar de novo, em outro aparelho
           ou se perder o código. Sem anúncios, e o app não coleta dados de uso.</li>
         <li>Se você colocar uma foto de perfil, ela vai pequena para a nuvem (com nome de usuário) e quem usa o
-          YAM a vê no lugar da sua inicial. Para tirar, é só tocar em Tirar foto.</li>
+          YAM a vê no lugar da sua inicial. Para tirar, é só tocar em Remover foto.</li>
         <li>No ranking aparecem só você e os seus amigos, com o nome de usuário e a maior pontuação em sala ou desafio. Só amigos
           podem te convidar para uma sala, e eles veem quando você está com o app aberto (online) ou quando foi
           visto pela última vez. Se você trocar de nome, quem jogou com você passa a ver o nome novo no
           histórico e nas estatísticas.</li>
-        <li>Você pode bloquear ou denunciar alguém em Amigos ou tocando numa mensagem do chat. A denúncia vai só para
-          quem cuida do YAM. Em Mais → Excluir minha conta, tudo do seu nome de usuário sai da nuvem.</li>
+        <li>Você pode bloquear ou denunciar alguém em Amigos (nos três pontinhos) ou no perfil da pessoa (toque
+          numa mensagem dela no chat para abrir). A denúncia vai só para
+          quem cuida do YAM. Em Excluir minha conta, no fim desta tela, tudo do seu nome de usuário sai da nuvem.</li>
       </ul>
     </div>
 
+    <button id="botao-excluir-conta" class="link perigo link-excluir-conta" onclick="excluirMinhaConta()" hidden>Excluir minha conta</button>
     <p class="versao">YAM · versão <span id="versao-app"></span></p>
   </div>
 </section>
@@ -683,12 +685,12 @@
 </section>
 
 <!-- Editar o nome do jogador -->
-<div id="janela-nome" class="janela" hidden>
+<div id="janela-nome" class="janela" role="dialog" aria-modal="true" aria-labelledby="nome-titulo" hidden>
   <form class="janela-caixa" onsubmit="salvarNome(event)">
-    <h2>Seu nome</h2>
+    <h2 id="nome-titulo">Seu nome</h2>
     <p id="nome-explica" class="dica">Use seu nome de verdade (ou o apelido que a família e os amigos conhecem): assim todo mundo sabe quem é quem no pódio.</p>
     <input id="campo-nome" type="text" maxlength="20" autocomplete="off"
-           autocapitalize="words" placeholder="Ex.: Maria">
+           autocapitalize="words" placeholder="Ex.: Maria" aria-label="Seu nome" aria-describedby="nome-explica">
     <p id="nome-erro" class="familia-erro" role="alert"></p>
     <div class="fim-acoes">
       <button type="submit" class="principal">Salvar</button>
@@ -719,9 +721,9 @@
 </div>
 
 <!-- Recuperar o nome de usuário em outro celular -->
-<div id="janela-recuperar" class="janela" hidden>
+<div id="janela-recuperar" class="janela" role="dialog" aria-modal="true" aria-labelledby="recuperar-titulo" hidden>
   <form class="janela-caixa" onsubmit="recuperarNome(event)">
-    <h2>Recuperar nome</h2>
+    <h2 id="recuperar-titulo">Recuperar nome</h2>
     <p class="dica">Digite seu nome de usuário e o código de recuperação. O código fica em Mais opções no
       aparelho antigo e no arquivo de backup.</p>
     <label class="rotulo-campo" for="recuperar-nome">Nome de usuário</label>
@@ -736,7 +738,7 @@
 </div>
 
 <!-- Entrar com email e senha (por cima do nome de usuário + código) -->
-<div id="janela-email" class="janela" hidden>
+<div id="janela-email" class="janela" role="dialog" aria-modal="true" aria-labelledby="email-titulo" hidden>
   <form class="janela-caixa" onsubmit="confirmarEmail(event)">
     <h2 id="email-titulo">Entrar com email</h2>
     <p id="email-dica" class="dica"></p>
@@ -753,7 +755,7 @@
 
 <!-- Partida em família: criar / entrar -->
 <div id="janela-familia" class="janela" hidden>
-  <div class="janela-caixa">
+  <div class="janela-caixa" role="dialog" aria-modal="true" aria-labelledby="familia-titulo">
     <h2 id="familia-titulo">Criar sala</h2>
     <p id="familia-explica" class="dica"></p>
     <label class="rotulo-campo" for="familia-nome">Seu nome</label>
@@ -832,9 +834,9 @@
 
 <!-- Partida em família: esperando os outros -->
 <div id="familia-espera" class="fim-de-jogo" hidden>
-  <div class="fim-caixa">
+  <div class="fim-caixa" role="dialog" aria-modal="true" aria-labelledby="espera-titulo">
     <div class="fim-dado fim-icone" aria-hidden="true"><svg class="icone" aria-hidden="true"><use href="#i-ampulheta"/></svg></div>
-    <h2>Você terminou!</h2>
+    <h2 id="espera-titulo">Você terminou!</h2>
     <p class="fim-total"><span id="espera-total">0</span> pontos</p>
     <p id="espera-faltam" class="fim-recorde"></p>
     <p class="fim-salva">O resultado de todos aparece aqui quando o último terminar.
@@ -847,22 +849,27 @@
 
 <!-- Partida em família: pódio -->
 <div id="podio" class="fim-de-jogo" hidden>
-  <div class="fim-caixa podio-caixa">
-    <h2 id="podio-titulo"></h2>
-    <p id="podio-data" class="podio-data" hidden></p>
-    <div id="podio-degraus" class="podio"></div>
-    <ol id="podio-lista" class="podio-lista"></ol>
-    <p id="podio-dica" class="podio-dica" hidden>Toque num nome para ver a tabela da pessoa.</p>
-    <div id="podio-destaques" class="podio-destaques" hidden>
-      <h3>Destaques da partida</h3>
-      <ul></ul>
+  <div class="fim-caixa podio-caixa" role="dialog" aria-modal="true" aria-labelledby="podio-titulo">
+    <div class="podio-rolagem">
+      <h2 id="podio-titulo"></h2>
+      <p id="podio-data" class="podio-data" hidden></p>
+      <div id="podio-degraus" class="podio"></div>
+      <ol id="podio-lista" class="podio-lista"></ol>
+      <p id="podio-dica" class="podio-dica" hidden>Toque num nome para ver a tabela da pessoa.</p>
+      <div id="podio-destaques" class="podio-destaques" hidden>
+        <h3>Destaques da partida</h3>
+        <ul></ul>
+      </div>
     </div>
-    <p id="podio-revanche-info" class="podio-revanche-info" hidden></p>
-    <div class="fim-acoes">
-      <button id="podio-revanche" class="principal" onclick="familia.jogarDeNovo()"><svg class="icone" aria-hidden="true"><use href="#i-repetir"/></svg>Jogar de novo</button>
-      <button id="podio-fechar" onclick="fecharPodioDaTela()">Fechar</button>
+    <!-- sempre à vista: só o que está em cima rola -->
+    <div class="podio-botoes">
+      <p id="podio-revanche-info" class="podio-revanche-info" hidden></p>
+      <div class="fim-acoes">
+        <button id="podio-revanche" class="principal" onclick="familia.jogarDeNovo()"><svg class="icone" aria-hidden="true"><use href="#i-repetir"/></svg>Jogar de novo</button>
+        <button id="podio-fechar" onclick="fecharPodioDaTela()">Fechar</button>
+      </div>
+      <button class="compartilhar" onclick="compartilharPodioDaTela()"><svg class="icone" aria-hidden="true"><use href="#i-compartilhar"/></svg>Compartilhar pódio</button>
     </div>
-    <button class="compartilhar" onclick="compartilharPodioDaTela()"><svg class="icone" aria-hidden="true"><use href="#i-compartilhar"/></svg>Compartilhar pódio</button>
   </div>
 </div>
 
@@ -951,6 +958,7 @@
     <input id="desafiar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" aria-label="Procurar pelo nome" oninput="familia.desenharDesafiar()" hidden>
     <ul id="desafiar-lista" class="convidar-lista"></ul>
     <p id="desafiar-vazio" class="dica convidar-vazio" role="status" hidden></p>
+    <button id="desafiar-criar-nome" class="principal criar-nome" onclick="familia.fecharDesafiar(); criarNomeDeUsuario(() => familia.abrirDesafiar())" hidden>Escolher meu nome</button>
     <button id="desafiar-amigos" class="link convidar-amigos" onclick="familia.fecharDesafiar(); abrirAmigos('tela-inicio')" hidden>Adicionar amigos</button>
     <button class="link" onclick="familia.fecharDesafiar()">Fechar</button>
   </div>
@@ -1090,18 +1098,21 @@
     <h2 id="perfil-nome"></h2>
     <p id="perfil-presenca" class="presenca"></p>
     <ul id="perfil-numeros" class="perfil-numeros"></ul>
-    <p class="dica perfil-dica">Desafio: cada um joga quando puder, com os mesmos dados. Quem fizer mais pontos ganha.</p>
+    <p id="perfil-dica" class="dica perfil-dica">Desafio: cada um joga quando puder, com os mesmos dados. Quem fizer mais pontos ganha.</p>
     <div class="fim-acoes">
       <button id="perfil-desafiar" class="principal"><svg class="icone" aria-hidden="true"><use href="#i-dado"/></svg>Desafiar</button>
-      <button id="perfil-mais" class="mais-pessoa" aria-label="Bloquear ou denunciar">⋯</button>
+      <button id="perfil-adicionar" class="principal" hidden>Adicionar aos amigos</button>
     </div>
-    <button id="perfil-desfazer" class="link perfil-desfazer" hidden>Desfazer a amizade</button>
+    <div class="perfil-links">
+      <button id="perfil-desfazer" class="link" hidden>Desfazer a amizade</button>
+      <button id="perfil-mais" class="link">Bloquear ou denunciar</button>
+    </div>
     <button class="link" onclick="familia.fecharPerfil()">Fechar</button>
   </div>
 </div>
 
 <div id="janela-pergunta" class="janela" hidden>
-  <div class="janela-caixa" role="alertdialog" aria-modal="true" aria-labelledby="pergunta-titulo">
+  <div class="janela-caixa" role="alertdialog" aria-modal="true" aria-labelledby="pergunta-titulo pergunta-texto">
     <h2 id="pergunta-titulo"></h2>
     <p id="pergunta-texto" class="pergunta-texto"></p>
     <div class="fim-acoes">
@@ -1112,8 +1123,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=179"></script>
-<script src="app.js?v=179"></script>
+<script src="dica.js?v=180"></script>
+<script src="app.js?v=180"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -1127,7 +1138,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=179"></script>
+<script type="module" src="familia.js?v=180"></script>
 
 <!-- Service Worker -->
 <script>
