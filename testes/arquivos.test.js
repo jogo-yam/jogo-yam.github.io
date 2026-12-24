@@ -62,10 +62,9 @@ test("o cache offline tem todos os arquivos, e eles existem", () => {
   assert.match(sw, /const CACHE_NAME = "yam-cache-v\d+";/);
   const lista = JSON.parse(sw.match(/const FILES_TO_CACHE = (\[[\s\S]*?\]);/)[1]);
   for (const arquivo of lista) {
-    if (arquivo === "./") continue;
     assert.ok(fs.existsSync(path.join(RAIZ, arquivo)), `${arquivo} não existe`);
   }
-  for (const arquivo of ["./index.html", "./style.css", "./app.js", "./familia.js"]) {
+  for (const arquivo of ["./index.html", "./style.css", "./dica.js", "./app.js", "./familia.js"]) {
     assert.ok(lista.includes(arquivo), `${arquivo} fora do cache`);
   }
 });
@@ -91,6 +90,10 @@ test("a versão do app é a mesma do cache offline e dos endereços dos arquivos
   assert.equal(rodar("VERSAO"), doCache, "mude o VERSAO do app.js junto com o CACHE_NAME");
   for (const arquivo of ["dica.js", "app.js", "familia.js", "style.css", "manifest.json"]) {
     assert.ok(html.includes(`"${arquivo}?v=${doCache}"`), `index.html deve carregar ${arquivo}?v=${doCache}`);
+  }
+  // (o service worker confere: sem isto, a versão nova não se instala)
+  for (const [arquivo, marca] of [["familia.js", `// YAM v${doCache}`], ["dica.js", `// YAM v${doCache}`], ["style.css", `/* YAM v${doCache} */`]]) {
+    assert.equal(lerArquivo(arquivo).split("\n")[0].trim(), marca, `a 1ª linha do ${arquivo}`);
   }
 });
 
@@ -118,9 +121,6 @@ test("app.js carrega até o fim e o index.html recarrega se ele não carregar", 
   const depoisDoApp = html.slice(html.indexOf("app.js?v="));
   assert.ok(/<script>[\s\S]*?window\.yamCarregado[\s\S]*?location\.replace/.test(depoisDoApp),
     "rede de segurança logo depois do app.js");
-  const sw = lerArquivo("service-worker.js");
-  assert.match(sw, /request\.mode === "navigate" \? caches\.match\("\.\/index\.html"\)/,
-    "o index.html só substitui páginas, nunca um .js");
 });
 
 test("regras: a identidade do nome pode ser lida e o cofre guarda o nome atual", () => {

@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 180;
+const VERSAO = 181;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -5430,7 +5430,7 @@ buildTable();
 
 // ---------- versão nova ----------
 // Com o app aberto (ou deixado em segundo plano), confere se saiu versão nova
-// ao voltar para ele e a cada 30 min; se saiu, oferece atualizar com um toque.
+// ao voltar para ele e a cada 2 min; se saiu, oferece atualizar com um toque.
 async function conferirVersaoNova() {
   if (navigator.onLine === false) return;
   try {
@@ -5453,16 +5453,19 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pageshow", evento => { if (evento.persisted) conferirAoVoltar(); });
 window.addEventListener("online", conferirVersaoNova);
 window.addEventListener("focus", conferirVersaoNova);
-// com o app aberto na tela, confere a cada 2 min (o arquivo é pequeno)
-const timerVersao = setInterval(() => {
-  if (document.visibilityState !== "hidden") conferirVersaoNova();
-}, 2 * 60 * 1000);
+// com o app aberto na tela, confere a cada 2 min (o arquivo é pequeno); e logo depois
+// de abrir: com a internet lenta, ele abre da cópia guardada, que pode ser a de antes
+const timersVersao = [
+  setInterval(() => { if (document.visibilityState !== "hidden") conferirVersaoNova(); }, 2 * 60 * 1000),
+  setTimeout(conferirVersaoNova, 6000)
+];
 
 // "Atualizar": busca a versão nova do service worker e abre o app num endereço
 // novo. Os arquivos têm a versão no endereço (app.js?v=57), então a página nova
 // nunca usa uma cópia velha guardada no celular. Antes de recarregar, espera a
 // versão nova terminar de se instalar: recarregar no meio da troca deixava o
-// iPhone sem o app.js (tela com a tabela vazia).
+// iPhone sem o app.js (tela com a tabela vazia). O endereço leva a versão que
+// estava aberta: instalada, a nova abre da cópia dela, mesmo com a internet lenta.
 async function atualizarApp() {
   const botao = document.getElementById("botao-atualizar");
   botao.disabled = true;
@@ -5476,7 +5479,7 @@ async function atualizarApp() {
     }
   } catch {}
   await tirarEntradas();
-  location.replace(`${location.pathname}?atualizado=${Date.now()}`);
+  location.replace(`${location.pathname}?atualizado=${VERSAO}&em=${Date.now()}`);
 }
 
 function versaoNovaInstalada(registro) {
@@ -5493,7 +5496,7 @@ function versaoNovaInstalada(registro) {
 try {
   if (new URLSearchParams(location.search).has("atualizado")) history.replaceState(null, "", location.pathname);
 } catch {}
-if (timerVersao && timerVersao.unref) timerVersao.unref();
+for (const timer of timersVersao) if (timer && timer.unref) timer.unref(); // (nos testes, não seguram o fim)
 document.getElementById("versao-app").textContent = VERSAO;
 
 // ---------- instalar o app ----------
