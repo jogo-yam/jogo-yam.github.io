@@ -131,6 +131,41 @@ test("voltar do Android: Atualizar tira as entradas antes de trocar de página",
   assert.equal(aqui, 0, "a página nova entra no lugar da primeira");
 });
 
+test("Voltar das Estatísticas: para a tela de onde a pessoa veio, o início ou o Histórico", async () => {
+  const r = await noAparelho(ANDROID);
+  r.app.mostrarTela("tela-inicio");
+  for (let vez = 0; vez < 2; vez++) { // (e a segunda ida não lembra da primeira)
+    r.app.abrirEstatisticas();
+    r.app.abrirEstatisticas(); // (chegou uma partida da nuvem: a tela aberta se redesenha)
+    await assentar();
+    assert.equal(r.history.aqui, 1, "do início, é uma volta só");
+    await r.history.voltar();
+    assert.equal(r.tela(), "tela-inicio");
+
+    r.app.abrirHistorico();
+    r.app.abrirEstatisticas();
+    r.app.abrirEstatisticas();
+    await assentar();
+    assert.equal(r.history.aqui, 2);
+    await r.history.voltar();
+    assert.equal(r.tela(), "tela-historico");
+    await r.history.voltar();
+    assert.equal(r.tela(), "tela-inicio");
+  }
+});
+
+test("o botão Voltar de cada tela faz o mesmo que o voltar do Android", () => {
+  const r = abrirApp({ armazenado: JA_USA });
+  const botoes = [...lerArquivo("index.html").matchAll(/<section id="(tela-[a-z]+)"[^>]*>([\s\S]*?)<\/section>/g)]
+    .map(([, tela, dentro]) => [tela, (dentro.match(/onclick="([^"]+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?\s*Voltar</) || [])[1]])
+    .filter(([, faz]) => faz);
+  assert.equal(botoes.length, 7, "todas menos o início e o jogo");
+  for (const [tela, faz] of botoes) {
+    const doAndroid = r.rodar(`String(VOLTAR_DA_TELA["${tela}"][1])`);
+    assert.ok(doAndroid.includes(faz), `${tela}: o botão faz ${faz}, e o Android ${doAndroid}`);
+  }
+});
+
 test("no iPhone e no computador, o histórico do navegador fica como sempre foi", async () => {
   for (const navigator of [IPHONE, {}]) {
     const r = await noAparelho(navigator);

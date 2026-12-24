@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 181;
+const VERSAO = 182;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2978,7 +2978,17 @@ function bloco(titulo, subtitulo) {
   return b;
 }
 
+// Abre do início ou do Histórico; o Voltar leva de volta para lá.
+let voltarDasEstatisticasPara = "tela-historico";
+
+function voltarDasEstatisticas() {
+  if (voltarDasEstatisticasPara === "tela-historico") abrirHistorico(); // (pode ter chegado partida enquanto isso)
+  else mostrarTela(voltarDasEstatisticasPara);
+}
+
 function abrirEstatisticas() {
+  const atual = telas.find(id => !document.getElementById(id).hidden);
+  if (atual && atual !== "tela-estatisticas") voltarDasEstatisticasPara = atual; // (já aberta, só se redesenha)
   const area = document.getElementById("estatisticas");
   area.innerHTML = "";
   if (window.familia && familia.atualizarDesafiosDoHistorico) familia.atualizarDesafiosDoHistorico(); // ("você contra cada um")
@@ -7066,7 +7076,7 @@ const VOLTAR_DA_TELA = {
   "tela-jogo": [() => "tela-inicio", () => mostrarTela("tela-inicio")],
   "tela-mais": [() => telaPrincipal, () => voltarParaPrincipal()],
   "tela-historico": [() => telaPrincipal, () => voltarParaPrincipal()],
-  "tela-estatisticas": [() => "tela-historico", () => abrirHistorico()],
+  "tela-estatisticas": [() => voltarDasEstatisticasPara, () => voltarDasEstatisticas()],
   "tela-partida": [() => "tela-historico", () => voltarDaPartida()],
   "tela-regras": [() => voltarDasRegrasPara, () => voltarDasRegras()],
   "tela-ranking": [() => voltarDoRankingPara, () => voltarDoRanking()],
