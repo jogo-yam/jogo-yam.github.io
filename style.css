@@ -4547,6 +4547,45 @@ button.faixa-desafio:active { transform: scale(0.98); box-shadow: none; }
   pointer-events: none;
 }
 
+/* na partida (dá para desligar só ela, em Mais): tudo nas beiradas, sem ocupar altura */
+:root:not([data-natal-jogo]) .natal-jogo { display: none !important; }
+:root[data-natal-jogo] #tela-jogo { position: relative; }
+/* luzinhas penduradas dos dois lados, no vão entre a tabela e a borda da tela */
+.luzes-lado {
+  position: absolute;
+  top: 40px;
+  bottom: 0;
+  left: calc(50% - min(50%, 350px) - 10px);
+  width: 12px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='112'%3E%3Cpath d='M3 0Q1 7 3 14T4 42 3 70 4 98 3 112' fill='none' stroke='%232f5a3e' stroke-width='1.300'/%3E%3Cpath d='M4.2 11c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%23ff4b57' fill-opacity='.45'/%3E%3Cpath d='M2.4 12.2h2.600v3.600h-2.600z' fill='%232f5a3e'/%3E%3Cpath d='M5.6 39c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%23ffcf3f' fill-opacity='.45'/%3E%3Cpath d='M3.8 40.2h2.600v3.600h-2.600z' fill='%232f5a3e'/%3E%3Cpath d='M4.2 67c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%2335c46a' fill-opacity='.45'/%3E%3Cpath d='M2.4 68.2h2.600v3.600h-2.600z' fill='%232f5a3e'/%3E%3Cpath d='M5.6 95c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%2355a8ff' fill-opacity='.45'/%3E%3Cpath d='M3.8 96.2h2.600v3.600h-2.600z' fill='%232f5a3e'/%3E%3C/svg%3E") left top / 12px 112px repeat-y;
+  pointer-events: none;
+}
+.luzes-lado.da-direita { left: auto; right: calc(50% - min(50%, 350px) - 10px); transform: scaleX(-1); }
+.luzes-lado i { position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='112'%3E%3Ccircle cx='6.2' cy='14' r='5.500' fill='%23ff4b57' fill-opacity='.28'/%3E%3Cpath d='M4.2 11c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%23ff4b57'/%3E%3Ccircle cx='7.6' cy='13' r='.8' fill='%23fff' fill-opacity='.85'/%3E%3Ccircle cx='6.2' cy='70' r='5.500' fill='%2335c46a' fill-opacity='.28'/%3E%3Cpath d='M4.2 67c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%2335c46a'/%3E%3Ccircle cx='7.6' cy='69' r='.8' fill='%23fff' fill-opacity='.85'/%3E%3C/svg%3E") left top / 12px 112px repeat-y; }
+.luzes-lado i + i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='112'%3E%3Ccircle cx='7.6' cy='42' r='5.500' fill='%23ffcf3f' fill-opacity='.28'/%3E%3Cpath d='M5.6 39c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%23ffcf3f'/%3E%3Ccircle cx='9.0' cy='41' r='.8' fill='%23fff' fill-opacity='.85'/%3E%3Ccircle cx='7.6' cy='98' r='5.500' fill='%2355a8ff' fill-opacity='.28'/%3E%3Cpath d='M5.6 95c4.200-1.600 6 .6 6.200 3-.2 2.400-2 4.600-6.200 3z' fill='%2355a8ff'/%3E%3Ccircle cx='9.0' cy='97' r='.8' fill='%23fff' fill-opacity='.85'/%3E%3C/svg%3E"); }
+@media (prefers-reduced-motion: no-preference) {
+  .luzes-lado i { animation: piscar 1.5s ease-in-out infinite alternate; }
+  .luzes-lado i + i { animation-delay: -1.5s; }
+}
+/* neve em cima da tabela, com azevinho nos cantos (altura zero: não empurra a tabela) */
+.neve-da-tabela { position: relative; z-index: 1; height: 0; max-width: 700px; margin: 0 auto; pointer-events: none; }
+.neve-da-tabela::before,
+:root[data-natal-jogo] #tela-jogo .botao-dados::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 10px;
+  right: 10px;
+  height: 13px;
+  background: var(--neve-monte) left top / 98px 13px round no-repeat;
+  pointer-events: none;
+}
+.azevinho { position: absolute; top: -9px; left: -7px; width: 29px; height: 22px; transform: rotate(-14deg); }
+.azevinho.da-direita { left: auto; right: -7px; transform: scaleX(-1) rotate(-14deg); }
+/* e no botão dos dados (vai junto quando ele pulsa na sua vez) */
+:root[data-natal-jogo] #tela-jogo .botao-dados { position: relative; overflow: visible; }
+:root[data-natal-jogo] #tela-jogo .botao-dados::before { top: -7px; }
+
 /* os dados de Natal: vermelhos, pontos dourados e neve em cima (parados; girando, sem ela) */
 :root[data-dados="natal"] .dado:not(.rolando)::before,
 .dado-com-neve::before {

@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { carregarApp, tabelaCompleta, lerArquivo } = require("./carregar-app.js");
+const { carregarApp, tabelaCompleta, lerArquivo, qualquerCoisa } = require("./carregar-app.js");
 
 const html = lerArquivo("index.html");
 const css = lerArquivo("style.css");
@@ -17,6 +17,22 @@ const relogio = (ano, mes, dia) => {
   };
 };
 const noDia = (ano, mes, dia, armazenado = {}) => carregarApp({ armazenado, extras: { Date: relogio(ano, mes, dia) } });
+// O mesmo, com as duas telas onde neva (só o hidden delas) e um canvas de verdade no
+// tamanho: ir("tela-jogo") troca de tela e diz onde a neve está caindo (ou null).
+const comNeve = (armazenado = {}) => {
+  const telas = { "tela-inicio": { hidden: true }, "tela-jogo": { hidden: true } };
+  const canvas = { clientWidth: 390, clientHeight: 800, getContext: qualquerCoisa };
+  const document = new Proxy(qualquerCoisa(), {
+    get: (t, p) => (p === "visibilityState" ? "visible"
+      : p === "getElementById" ? id => telas[id] || (id.startsWith("neve") ? canvas : qualquerCoisa()) : t[p])
+  });
+  const app = carregarApp({ armazenado, extras: { Date: relogio(2026, 12, 24), document, requestAnimationFrame: () => 7, cancelAnimationFrame() {} } });
+  const ir = id => {
+    for (const t in telas) telas[t].hidden = t !== id;
+    return app.rodar("cuidarDaNeve(); quadroDaNeve ? areaDaNeve.onde : null");
+  };
+  return { ...app, canvas, ir };
+};
 const lista = (rodar, codigo) => JSON.parse(rodar(`JSON.stringify(${codigo})`));
 
 test("Natal: a época vai de 1º de dezembro a 6 de janeiro, em qualquer ano", () => {
@@ -46,6 +62,9 @@ test("Natal: o começo da página faz a mesma conta do app (senão pisca ao abri
     assert.equal("natal" in abrir(a, m, d), rodar(`epocaDeNatal(new Date(${a}, ${m - 1}, ${d}, 12))`), `${d}/${m}/${a}`);
   }
   assert.ok(!("natal" in abrir(2026, 12, 24, { "yam-enfeites": "0" })), "desligou em Mais");
+  const partida = guardado => "natalJogo" in abrir(2026, 12, 24, guardado);
+  assert.deepEqual([partida({}), partida({ "yam-enfeites-jogo": "0" }), partida({ "yam-enfeites": "0" })], [true, false, false]);
+  assert.ok(!("natalJogo" in abrir(2027, 1, 7)), "passou a época");
   const escolheu = { "yam-cor-dados": "natal", "yam-cor-dados-antes": "azul", "yam-textura": "natal", "yam-textura-antes": "couro" };
   const natal = abrir(2026, 12, 24, escolheu), depois = abrir(2027, 1, 7, escolheu);
   assert.deepEqual([natal.dados, natal.textura], ["natal", "natal"]);
@@ -101,6 +120,43 @@ test("Natal: a chave de Mais liga e desliga os enfeites, e a escolha fica guarda
   assert.equal(noDia(2027, 3, 1).rodar("enfeitado"), false, "fora da época, nunca");
 });
 
+test("Natal: na partida também tem enfeite e neve, e dá para desligar só nela", () => {
+  const { rodar, armazenado, ir } = comNeve();
+  assert.equal(ir("tela-inicio"), "tela-inicio");
+  const noInicio = rodar("flocosDeNeve.length");
+  assert.equal(ir("tela-jogo"), "tela-jogo", "a neve vai junto para a partida");
+  assert.ok(rodar("flocosDeNeve.length") > 0 && rodar("flocosDeNeve.length") < noInicio, "mais rala no jogo");
+  assert.equal(ir("tela-historico"), null, "nas outras telas, não cai");
+
+  ir("tela-jogo");
+  rodar("alternarEnfeitesDoJogo()");
+  assert.equal(armazenado.get("yam-enfeites-jogo"), "0");
+  assert.deepEqual(lista(rodar, "[enfeitado, enfeitadoNoJogo, quadroDaNeve]"), [true, false, 0], "só a partida fica sem");
+  assert.equal(ir("tela-inicio"), "tela-inicio", "no início, continua");
+  rodar("alternarEnfeitesDoJogo()");
+  assert.equal(ir("tela-jogo"), "tela-jogo");
+
+  // a chave geral desliga tudo, e religar respeita a escolha da partida
+  rodar("alternarEnfeites()");
+  assert.deepEqual(lista(rodar, "[enfeitado, enfeitadoNoJogo]"), [false, false]);
+  assert.equal(ir("tela-jogo"), null);
+  const semNaPartida = noDia(2026, 12, 24, { "yam-enfeites": "0", "yam-enfeites-jogo": "0" });
+  semNaPartida.rodar("alternarEnfeites()");
+  assert.deepEqual(lista(semNaPartida.rodar, "[enfeitado, enfeitadoNoJogo]"), [true, false]);
+  assert.equal(noDia(2027, 3, 1).rodar("enfeitadoNoJogo"), false, "fora da época, nunca");
+});
+
+test("Natal: ao mudar o tamanho da tela (teclado, girar), a neve se ajeita sem recomeçar", () => {
+  const { rodar, canvas, ir } = comNeve();
+  ir("tela-jogo");
+  const antes = lista(rodar, "flocosDeNeve.map(f => f.y)");
+  canvas.clientHeight = 400;
+  rodar("cuidarDaNeve()");
+  const depois = lista(rodar, "flocosDeNeve.map(f => f.y)");
+  assert.ok(depois.length > 0 && depois.length < antes.length);
+  depois.forEach((y, i) => assert.ok(Math.abs(y - antes[i] / 2) < 1e-6));
+});
+
 test("Natal: a saudação do início muda no Natal e no Ano Novo", () => {
   const { rodar } = noDia(2026, 12, 24);
   const em = (a, m, d, nome) => rodar(`saudacaoDoInicio(${JSON.stringify(nome)}, new Date(${a}, ${m - 1}, ${d}, 12))`);
@@ -130,6 +186,12 @@ test("Natal: todo enfeite tem a classe que some fora da época, e as novidades t
   assert.ok(css.includes(":root:not([data-natal]) .so-natal { display: none !important; }"));
   for (const trecho of ['class="luzinhas so-natal"', 'class="poleiro so-natal"', 'class="cena-natal so-natal"', 'class="neve so-natal"']) {
     assert.ok(html.includes(trecho), trecho);
+  }
+  // os da partida somem com a chave dela (que só fica ligada com os enfeites ligados)
+  assert.ok(css.includes(":root:not([data-natal-jogo]) .natal-jogo { display: none !important; }"));
+  const jogo = html.slice(html.indexOf('<section id="tela-jogo"'), html.indexOf('<section id="tela-historico"'));
+  for (const trecho of ["luzes-lado natal-jogo", "luzes-lado da-direita natal-jogo", "neve-da-tabela natal-jogo", "neve natal-jogo"]) {
+    assert.ok(jogo.includes(`class="${trecho}" aria-hidden="true"`), trecho);
   }
   const logos = html.match(/class="logo-dado"/g).length;
   assert.equal(html.match(/class="gorro so-natal"/g).length, logos, "o gorro em todos os logos");

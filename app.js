@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 178;
+const VERSAO = 179;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -30,11 +30,15 @@ const CHAVE_ENFEITES = "yam-enfeites"; // "0": a pessoa desligou
 const enfeitesDesligados = () => { try { return localStorage.getItem(CHAVE_ENFEITES) === "0"; } catch { return false; } };
 let naEpocaDeNatal = epocaDeNatal();
 let enfeitado = naEpocaDeNatal && !enfeitesDesligados();
+// na partida, dá para desligar só ela (quem prefere a tabela limpa)
+const CHAVE_ENFEITES_JOGO = "yam-enfeites-jogo"; // "0": a pessoa desligou
+const enfeitesDoJogoDesligados = () => { try { return localStorage.getItem(CHAVE_ENFEITES_JOGO) === "0"; } catch { return false; } };
+let enfeitadoNoJogo = enfeitado && !enfeitesDoJogoDesligados();
 // a neve (cuidarDaNeve, lá embaixo)
 let flocosDeNeve = [];
 let quadroDaNeve = 0;   // o requestAnimationFrame em andamento (0: parada)
 let neveEm = 0;         // quando foi o último quadro
-let areaDaNeve = null;  // { ctx, w, h } do canvas
+let areaDaNeve = null;  // { ctx, w, h, onde } do canvas
 
 // "Feliz Natal" no dia 24 e no 25, "Feliz Ano Novo" no 31 e no 1º; nos outros, o olá de sempre.
 function saudacaoDoInicio(nome, agora = new Date()) {
@@ -2403,7 +2407,7 @@ function mostrarTela(id) {
     }
   }
   window.scrollTo(0, 0);
-  cuidarDaNeve(); // só cai na tela inicial
+  cuidarDaNeve(); // só cai na tela inicial e na do jogo
 }
 
 // A classe do deslize fica na tela até ela sair (mostrarTela tira). Tirar no
@@ -6683,47 +6687,61 @@ function voltarDoRanking() {
 }
 
 // ---------- Natal: a neve e a chave dos enfeites ----------
-// A neve cai num canvas dentro da tela inicial (e só nela: no jogo, atrapalharia
-// ler a tabela), a uns 30 quadros por segundo, e para quando a tela sai, o app
-// vai para o fundo ou o celular pede menos movimento.
-function neveCaindo() {
-  return enfeitado && typeof requestAnimationFrame === "function" && document.visibilityState !== "hidden" &&
-    !document.getElementById("tela-inicio").hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+// A neve cai num canvas dentro da tela inicial e da tela do jogo (um em cada), a
+// uns 30 quadros por segundo, e para quando a tela sai, o app vai para o fundo ou
+// o celular pede menos movimento. No jogo ela é rala, miúda e meio transparente,
+// para não atrapalhar ler a tabela.
+const NEVE_DA_TELA = {
+  "tela-inicio": { canvas: "neve", espaco: 7500, tamanho: 1, forca: 1 },
+  "tela-jogo": { canvas: "neve-jogo", espaco: 10000, tamanho: 0.9, forca: 0.75 }
+};
+
+// Em que tela a neve cai agora (null: em nenhuma).
+function telaDaNeve() {
+  if (!enfeitado || typeof requestAnimationFrame !== "function" || document.visibilityState === "hidden" ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  if (!document.getElementById("tela-inicio").hidden) return "tela-inicio";
+  return enfeitadoNoJogo && !document.getElementById("tela-jogo").hidden ? "tela-jogo" : null;
 }
 
 function cuidarDaNeve() {
-  if (!neveCaindo()) {
+  const onde = telaDaNeve();
+  if (!onde || !medirNeve(onde)) {
     if (quadroDaNeve) cancelAnimationFrame(quadroDaNeve);
     quadroDaNeve = 0;
     return;
   }
   if (quadroDaNeve) return;
-  if (!medirNeve()) return;
   neveEm = 0;
   quadroDaNeve = requestAnimationFrame(cairNeve);
 }
 
-// O canvas do tamanho da tela inicial, com flocos na conta do espaço.
-function medirNeve() {
-  const tela = document.getElementById("neve");
+// O canvas do tamanho da tela, com flocos na conta do espaço.
+function medirNeve(onde) {
+  const { canvas, espaco } = NEVE_DA_TELA[onde];
+  const tela = document.getElementById(canvas);
   const w = tela.clientWidth, h = tela.clientHeight;
   if (!w || !h) return false;
-  if (areaDaNeve && areaDaNeve.w === w && areaDaNeve.h === h) return true;
+  const antes = areaDaNeve && areaDaNeve.onde === onde ? areaDaNeve : null;
+  if (antes && antes.w === w && antes.h === h) return true;
   const nitidez = Math.min(2, window.devicePixelRatio || 1);
   tela.width = Math.round(w * nitidez);
   tela.height = Math.round(h * nitidez);
   const ctx = tela.getContext("2d");
   ctx.setTransform(nitidez, 0, 0, nitidez, 0, 0);
-  areaDaNeve = { ctx, w, h };
-  const quantos = Math.min(80, Math.round(w * h / 7500));
-  flocosDeNeve = Array.from({ length: quantos }, () => novoFloco(Math.random() * h));
+  areaDaNeve = { ctx, w, h, onde };
+  const quantos = Math.min(80, Math.round(w * h / espaco));
+  // mudou de tamanho (girou, o teclado abriu): os mesmos flocos se ajeitam, sem pular
+  flocosDeNeve = antes ? flocosDeNeve.slice(0, quantos) : [];
+  for (const f of flocosDeNeve) { f.x *= w / antes.w; f.y *= h / antes.h; }
+  while (flocosDeNeve.length < quantos) flocosDeNeve.push(novoFloco(Math.random() * h));
   return true;
 }
 
 // perto (1) cai rápido e é grande; longe (0) é um pontinho devagar
 function novoFloco(y = -8, daNevasca = false) {
   const perto = Math.random() ** 1.6;
-  return { x: Math.random() * areaDaNeve.w, y, perto, daNevasca, r: 1.1 + perto * 2.7,
+  return { x: Math.random() * areaDaNeve.w, y, perto, daNevasca, r: (1.1 + perto * 2.7) * NEVE_DA_TELA[areaDaNeve.onde].tamanho,
     cai: (16 + perto * 34) * (daNevasca ? 4 : 1), balanco: 6 + Math.random() * 14, fase: Math.random() * 6.3, gira: Math.random() * 3 };
 }
 
@@ -6732,7 +6750,8 @@ function cairNeve(agora) {
   if (neveEm && agora - neveEm < 30) return;
   const dt = neveEm ? Math.min(0.1, (agora - neveEm) / 1000) : 0;
   neveEm = agora;
-  const { ctx, w, h } = areaDaNeve;
+  const { ctx, w, h, onde } = areaDaNeve;
+  const { forca } = NEVE_DA_TELA[onde];
   const claro = temaAtual() === "light"; // no papel creme, o branco precisa de um contorno azulado
   ctx.clearRect(0, 0, w, h);
   ctx.lineCap = "round";
@@ -6747,9 +6766,9 @@ function cairNeve(agora) {
   });
   for (const f of flocosDeNeve) {
     const x = f.x + Math.sin(f.fase) * f.balanco;
-    ctx.globalAlpha = 0.55 + f.perto * 0.4;
+    ctx.globalAlpha = (0.55 + f.perto * 0.4) * forca;
     ctx.beginPath();
-    if (f.r > 2.7) { // os de perto têm as seis pontas
+    if (f.perto > 0.6) { // os de perto têm as seis pontas
       for (let k = 0; k < 3; k++) {
         const a = f.gira + k * Math.PI / 3, dx = Math.cos(a) * f.r * 1.5, dy = Math.sin(a) * f.r * 1.5;
         ctx.moveTo(x - dx, f.y - dy);
@@ -6787,6 +6806,10 @@ function conferirNatal() {
   document.documentElement.toggleAttribute("data-natal", enfeitado);
   document.getElementById("linha-enfeites").hidden = !naEpocaDeNatal;
   document.getElementById("botao-enfeites").setAttribute("aria-checked", enfeitado);
+  enfeitadoNoJogo = enfeitado && !enfeitesDoJogoDesligados();
+  document.documentElement.toggleAttribute("data-natal-jogo", enfeitadoNoJogo);
+  document.getElementById("linha-enfeites-jogo").hidden = !enfeitado; // sem enfeite nenhum, não há o que escolher
+  document.getElementById("botao-enfeites-jogo").setAttribute("aria-checked", enfeitadoNoJogo);
   if (!naEpocaDeNatal) {
     voltarDoNatal(CHAVE_COR_DADOS, "marfim", dadosValidos, mostrarDados);
     voltarDoNatal(CHAVE_TEXTURA, texturaDe(null, mesaAtual()), texturaValida, mostrarTextura);
@@ -6802,6 +6825,12 @@ function alternarEnfeites() {
   if (enfeitado) tocar("guizos"); // amostra ao ligar
 }
 
+// "Natal na partida", em Mais: a neve e as luzinhas da tela do jogo.
+function alternarEnfeitesDoJogo() {
+  try { localStorage.setItem(CHAVE_ENFEITES_JOGO, enfeitadoNoJogo ? "0" : "1"); } catch {}
+  conferirNatal();
+}
+
 // "Escolher agora", nas novidades: abre Mais já nas cores.
 function verEscolhasDeNatal() {
   abrirMais();
@@ -6814,7 +6843,7 @@ document.addEventListener("visibilitychange", () => {
   if (enfeitado) document.getElementById("inicio-ola").textContent = saudacaoDoInicio(nomeJogador); // virou o dia
   cuidarDaNeve();
 });
-window.addEventListener("resize", () => { if (quadroDaNeve) medirNeve(); });
+window.addEventListener("resize", () => { if (quadroDaNeve) cuidarDaNeve(); });
 conferirNatal();
 
 // ---------- teclado (computador) ----------
