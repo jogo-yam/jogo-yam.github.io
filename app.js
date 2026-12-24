@@ -8,12 +8,42 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 177;
+const VERSAO = 178;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
 const AVISOS_URL = "https://yam-avisos.jogo-yam.workers.dev";
 const VAPID_PUBLICA = "BKjDTbSOlrqKGROPZ2HkxqcPXUbsumI8DfVP0UUX8HW4CW1ApDoFGLLLoe9ahWpei0TeakpD7x9puO8hOn9aspM"; // a mesma do worker/wrangler.toml
+
+// ---------- Natal ----------
+// De 1º de dezembro a 6 de janeiro (Dia de Reis), todo ano, o app se enfeita
+// sozinho: neve, luzinhas, gorro no logo, confete e sons de Natal. Tudo depende
+// só da data: não precisa publicar nada para tirar. Quem não quiser desliga em
+// Mais ("Enfeites de Natal"). Os dados e a textura de Natal são escolhas à parte:
+// só aparecem na época, e depois volta o que a pessoa usava antes.
+// (O começo do index.html faz a mesma conta, para não piscar ao abrir.)
+function epocaDeNatal(agora = new Date()) {
+  const mes = agora.getMonth();
+  return mes === 11 || (mes === 0 && agora.getDate() <= 6);
+}
+const CHAVE_ENFEITES = "yam-enfeites"; // "0": a pessoa desligou
+const enfeitesDesligados = () => { try { return localStorage.getItem(CHAVE_ENFEITES) === "0"; } catch { return false; } };
+let naEpocaDeNatal = epocaDeNatal();
+let enfeitado = naEpocaDeNatal && !enfeitesDesligados();
+// a neve (cuidarDaNeve, lá embaixo)
+let flocosDeNeve = [];
+let quadroDaNeve = 0;   // o requestAnimationFrame em andamento (0: parada)
+let neveEm = 0;         // quando foi o último quadro
+let areaDaNeve = null;  // { ctx, w, h } do canvas
+
+// "Feliz Natal" no dia 24 e no 25, "Feliz Ano Novo" no 31 e no 1º; nos outros, o olá de sempre.
+function saudacaoDoInicio(nome, agora = new Date()) {
+  const dia = `${agora.getDate()}/${agora.getMonth() + 1}`;
+  const festa = !enfeitado ? "" : dia === "24/12" || dia === "25/12" ? "Feliz Natal"
+    : dia === "31/12" || dia === "1/1" ? "Feliz Ano Novo" : "";
+  if (festa) return nome ? `${festa}, ${nome}!` : `${festa}!`;
+  return nome ? `Olá, ${nome}!` : "Bora jogar?";
+}
 
 // Ícone desenhado (o mesmo em todo celular, ao contrário dos emojis).
 function icone(nome, classe = "") {
@@ -1008,6 +1038,8 @@ function desenharPodio(p, verTabela, partidaDoHistorico = null) {
     if (j) {
       // ficha de cassino na cor da mesa da pessoa, com a borda de ouro, prata ou bronze
       const medalha = avatar(j.nome, corDaMesaNoPodio(j), `ficha ${medalhas[j.posicao] || ""}`, j.eu ? "eu" : j.id);
+      if (enfeitado && j.posicao === 1) medalha.insertAdjacentHTML("beforeend",
+        '<svg class="gorro-do-campeao so-natal" viewBox="0 0 40 32"><use href="#i-gorro"/></svg>');
       const nome = document.createElement(podeVer(j) ? "button" : "div");
       nome.className = "podio-nome";
       nome.textContent = nomeCom(j);
@@ -1224,6 +1256,53 @@ function pintarFeltro(ctx, x, y, w, h, cor, textura, raio = 0) {
   ctx.restore();
 }
 
+// No Natal: flocos na faixa do topo e o gorro no dado (x, y: o canto de cima, à
+// esquerda, do dado; t: o tamanho dele).
+function enfeitarImagem(ctx, largura, altura, x, y, t) {
+  if (!enfeitado || typeof Path2D !== "function") return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, largura, altura);
+  ctx.clip();
+  ctx.strokeStyle = ctx.fillStyle = "#ffffff";
+  ctx.lineCap = "round";
+  for (let i = 0; i < 46; i++) {
+    // espalhados, sempre nos mesmos lugares
+    const fx = (i * 0.6180339 % 1) * largura, fy = (i * 0.7548776 % 1) * altura, r = 3 + (i * 7 % 5) * 2.6;
+    ctx.globalAlpha = 0.16 + (i % 4) * 0.07;
+    ctx.beginPath();
+    if (i % 3) { ctx.arc(fx, fy, r * 0.55, 0, 2 * Math.PI); ctx.fill(); continue; }
+    ctx.lineWidth = Math.max(2, r * 0.28);
+    for (let k = 0; k < 3; k++) {
+      const a = k * Math.PI / 3 + i, dx = Math.cos(a) * r * 1.3, dy = Math.sin(a) * r * 1.3;
+      ctx.moveTo(fx - dx, fy - dy);
+      ctx.lineTo(fx + dx, fy + dy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  // o gorro (o mesmo desenho do símbolo i-gorro do index.html)
+  ctx.save();
+  ctx.translate(x - t * 0.06, y - t * 0.55);
+  ctx.rotate(-0.12);
+  ctx.scale(t / 32, t / 32);
+  ctx.fillStyle = "#d42a35";
+  ctx.strokeStyle = "#8d1620";
+  const gorro = new Path2D("M5 24.5C5.5 12 13 2.5 23 2.5c7.5 0 12 5.5 12.5 13.5l-3.5 1.5c-1.5-4-3.5-5.5-6-4.5 2.5 3 3.5 7 3.5 11.5z");
+  ctx.fill(gorro);
+  ctx.stroke(gorro);
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#c3cedb";
+  retanguloArredondado(ctx, 1.5, 22, 31, 8.5, 4.2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(34, 18, 4.7, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 // As fotos de quem está na imagem do pódio, já carregadas (null = sem foto).
 async function carregarFoto(id) {
   const dados = fotoDe(id);
@@ -1347,6 +1426,7 @@ async function gerarImagemPodio(p, dataIso) {
   pintarFeltro(ctx, 0, 0, W, 230, NAVY, textura);
   desenharDadoNaImagem(ctx, W / 2 - 210, 94, 74, 6);
   desenharDadoNaImagem(ctx, W / 2 + 210, 94, 74, 6);
+  enfeitarImagem(ctx, W, 230, W / 2 - 247, 57, 74);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#ffffff";
@@ -1693,7 +1773,7 @@ function mostrarFimDeJogo(recordeAnterior, desafio = null) {
   document.getElementById("legenda").hidden = true;
   if (novoRecorde) {
     soltarConfete();
-    tocar("podio");
+    tocar(enfeitado ? "podioDeNatal" : "podio");
   }
 }
 
@@ -1736,6 +1816,7 @@ async function gerarImagemResultado(valores, total, dataIso, selo, nome = "") {
   pintarFeltro(ctx, 0, 0, W, 330, NAVY, textura);
   desenharDadoNaImagem(ctx, W / 2 - 250, 145, 104, 5);
   desenharDadoNaImagem(ctx, W / 2 - 128, 145, 104, 6);
+  enfeitarImagem(ctx, W, 330, W / 2 - 302, 93, 104);
   ctx.fillStyle = "#ffffff";
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
@@ -2013,8 +2094,15 @@ async function fonteCarregada() {
 // Confete caindo pela tela toda (recorde, pódio, YAM, bônus).
 // Confete de papel misturado com fichas de cassino (na cor da mesa de quem
 // está comemorando) e dadinhos (na cor de dados escolhida em Mais).
+// No Natal: vermelho, verde e dourado, com flocos, estrelas e bolas de árvore.
+const CONFETE_DE_NATAL = [
+  '<svg viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M9 4.5l3 2.7 3-2.7M9 19.5l3-2.7 3 2.7" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+  '<svg viewBox="0 0 24 24"><path d="M12 1.5l3.2 6.7 7.3.9-5.4 5 1.4 7.2L12 17.8l-6.5 3.5 1.4-7.2-5.4-5 7.3-.9Z" fill="#f7c948" stroke="#c98a00" stroke-width=".8"/></svg>',
+  '<svg viewBox="0 0 24 24"><rect x="9.5" y="1.5" width="5" height="4" rx="1" fill="#f2b53a"/><circle cx="12" cy="14" r="9" fill="#d42a35"/><path d="M7 11c.8-2.3 2.5-3.6 4.5-3.9" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none" opacity=".75"/></svg>',
+  '<svg viewBox="0 0 24 24"><rect x="9.5" y="1.5" width="5" height="4" rx="1" fill="#f2b53a"/><circle cx="12" cy="14" r="9" fill="#1f8a4c"/><path d="M3.5 13.5h17" stroke="#f7c948" stroke-width="2.2"/></svg>'
+];
 function soltarConfete(quantos = 60, mesa = mesaAtual()) {
-  const cores = ["#f2b53a", "#2f8a5c", "#fffdf6", "#e8604c", "#7fcf9f"];
+  const cores = enfeitado ? ["#f2b53a", "#d42a35", "#fffdf6", "#1f8a4c", "#fffdf6"] : ["#f2b53a", "#2f8a5c", "#fffdf6", "#e8604c", "#7fcf9f"];
   const m = MESAS[mesaDoJogador("", mesa)];
   const area = document.getElementById("confete");
   // cada pedaço sai sozinho quando termina de cair: um confete novo soma ao que
@@ -2031,6 +2119,11 @@ function soltarConfete(quantos = 60, mesa = mesaAtual()) {
       p = document.createElement("span");
       p.className = "dado-caindo";
       p.innerHTML = dadoMini(1 + Math.floor(Math.random() * 6));
+    } else if (enfeitado && i % 2 === 0) {
+      p = document.createElement("span");
+      p.className = "natal-caindo";
+      p.innerHTML = CONFETE_DE_NATAL[(i / 2) % CONFETE_DE_NATAL.length];
+      p.style.setProperty("--tamanho", `${14 + Math.round(Math.random() * 10)}px`);
     } else {
       p = document.createElement("i");
       p.style.background = cores[i % cores.length];
@@ -2087,7 +2180,7 @@ function comemorarJogada(key, antes, depois) {
   totaisQueMudaram = [];
   if (!(Number(depois) > 0)) return;
   if (linha === 15) {
-    festa(`YAM! +${Number(depois)}`, `Na ${NOMES_COLUNAS[col]}.`, ["YAM!", `+${Number(depois)}`], [key]);
+    festa(`YAM! +${Number(depois)}`, `Na ${NOMES_COLUNAS[col]}.`, ["YAM!", `+${Number(depois)}${enfeitado ? " · Ho ho ho!" : ""}`], [key], enfeitado ? "yamDeNatal" : "festa");
   } else if (linha <= 5) {
     const tinha = somaColuna({ ...state, [key]: antes }, col, 0, 5);
     if (tinha < META_BONUS && somaColuna(state, col, 0, 5) >= META_BONUS) {
@@ -2097,11 +2190,11 @@ function comemorarJogada(key, antes, depois) {
 }
 
 // Comemoração grande: um "carimbo" no meio da tela, confete e as casas brilhando.
-function festa(titulo, texto, carimbo = null, casas = []) {
+function festa(titulo, texto, carimbo = null, casas = [], som = "festa") {
   mostrarLegenda([titulo, texto], "festa");
   soltarConfete(carimbo ? 90 : 45);
   vibrar([40, 60, 40, 60, 80]);
-  tocar("festa");
+  tocar(som);
   if (carimbo) mostrarCarimbo(...carimbo);
   for (const key of casas) {
     const td = body.querySelector(`[data-key="${key}"]`);
@@ -2310,6 +2403,7 @@ function mostrarTela(id) {
     }
   }
   window.scrollTo(0, 0);
+  cuidarDaNeve(); // só cai na tela inicial
 }
 
 // A classe do deslize fica na tela até ela sair (mostrarTela tira). Tirar no
@@ -2324,7 +2418,7 @@ function voltarParaPrincipal() {
 function atualizarInicio() {
   conferirTabelaExpirada();
   const nome = nomeJogador;
-  document.getElementById("inicio-ola").textContent = nome ? `Olá, ${nome}!` : "Bora jogar?";
+  document.getElementById("inicio-ola").textContent = saudacaoDoInicio(nome);
 
   // partida em andamento: continuar; senão, nova
   const casas = LINHAS_JOGO.reduce((n, l) => n + [0, 1, 2, 3].filter(c => preenchida(l, c)).length, 0);
@@ -2947,7 +3041,11 @@ function listaDeConquistas(partidas) {
   // (sem riscar nenhuma das 52 casas é praticamente impossível; jogando pela dica, o normal é riscar umas 20)
   const riscadasNa = p => LINHAS_JOGO.reduce((s, l) => s + [0, 1, 2, 3].filter(c => Number(p.valores[`${l}-${c}`]) === 0).length, 0);
   const poucoRisco = completas.some(p => riscadasNa(p) <= 12) ? 1 : 0;
+  // terminou uma partida no dia 24 ou 25 de dezembro (de qualquer ano); quem não
+  // tem só a vê na época, quando dá para ganhar
+  const noNatal = completas.filter(p => { const d = new Date(dataDaPartida(p)); return d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25); }).length;
   return [
+    ...(noNatal || naEpocaDeNatal ? [["presente", "Partida de Natal", "Termine uma partida no dia 24 ou 25 de dezembro", noNatal, 1]] : []),
     ["dado", "Primeira partida", "Termine uma partida", n, 1],
     ["dado", "Viciado em dados", "Termine 10 partidas", n, 10],
     ["dado", "Veterano", "Termine 50 partidas", n, 50],
@@ -3594,7 +3692,7 @@ function mesaAtual() {
 const CHAVE_TEXTURA = "yam-textura"; // o nome da textura ("0", antigo, = lisa)
 
 // Texturas da mesa, qualquer uma em qualquer cor; "nao" é o feltro liso.
-const TEXTURAS = { feltro: "Feltro", tecido: "Tecido", couro: "Couro", madeira: "Madeira", losangos: "Losangos", nao: "Lisa" };
+const TEXTURAS = { feltro: "Feltro", natal: "Natal", tecido: "Tecido", couro: "Couro", madeira: "Madeira", losangos: "Losangos", nao: "Lisa" };
 const texturaValida = t => Object.prototype.hasOwnProperty.call(TEXTURAS, t);
 
 // Nomes de antes: "padrao" seguia a mesa (veios na madeira, losangos dourados
@@ -3633,11 +3731,36 @@ function mostrarTextura(nome) {
   desenharEscolhaTextura();
 }
 
+// Os dados e a textura "natal" só valem na época: ao escolher, guarda o que a
+// pessoa usava (chave + "-antes"), para voltar sozinho em janeiro.
+const DE_NATAL = "natal";
+function guardarEscolha(chave, nome, antes) {
+  try {
+    if (nome !== DE_NATAL) localStorage.removeItem(`${chave}-antes`);
+    else if (antes !== DE_NATAL) localStorage.setItem(`${chave}-antes`, antes);
+    localStorage.setItem(chave, nome);
+  } catch {}
+}
+// O que dá para escolher agora (a de Natal, só na época).
+const naVitrine = ([chave]) => chave !== DE_NATAL || naEpocaDeNatal;
+
+// Passou a época: volta o que a pessoa usava. (Não conta como escolha nova: não
+// passa por cima de uma escolha feita em outro aparelho.)
+function voltarDoNatal(chave, padrao, valida, mostrar) {
+  try {
+    if (localStorage.getItem(chave) !== DE_NATAL) return;
+    const antes = localStorage.getItem(`${chave}-antes`);
+    const nome = valida(antes) && antes !== DE_NATAL ? antes : padrao;
+    guardarEscolha(chave, nome, nome);
+    mostrar(nome);
+  } catch {}
+}
+
 // Escolher a textura: como a cor, acompanha o nome de usuário.
 function escolherTextura(nome) {
   if (!texturaValida(nome)) return;
+  guardarEscolha(CHAVE_TEXTURA, nome, texturaAtual());
   mostrarTextura(nome);
-  try { localStorage.setItem(CHAVE_TEXTURA, nome); } catch {}
   aparenciaMudou();
 }
 
@@ -3645,7 +3768,7 @@ function desenharEscolhaTextura() {
   const caixa = document.getElementById("escolha-textura");
   if (!caixa) return;
   const atual = texturaAtual();
-  caixa.replaceChildren(...Object.entries(TEXTURAS).map(([chave, nome]) => {
+  caixa.replaceChildren(...Object.entries(TEXTURAS).filter(naVitrine).map(([chave, nome]) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "pilula-textura";
@@ -3695,14 +3818,15 @@ function aplicarMesaDaNuvem(nome, em, textura, dados, texturaNome) {
   if (!mesaValida(nome)) return;
   mostrarMesa(nome);
   guardarCorDaMesa(nome, em);
+  // (a de Natal, fora da época: este aparelho fica com a que já tinha)
   const t = texturaDaNuvem(textura, texturaNome, nome);
-  if (t) {
+  if (t && (t !== DE_NATAL || naEpocaDeNatal)) {
+    guardarEscolha(CHAVE_TEXTURA, t, texturaAtual());
     mostrarTextura(t);
-    try { localStorage.setItem(CHAVE_TEXTURA, t); } catch {}
   }
-  if (dadosValidos(dados)) {
+  if (dadosValidos(dados) && (dados !== DE_NATAL || naEpocaDeNatal)) {
+    guardarEscolha(CHAVE_COR_DADOS, dados, dadosAtuais());
     mostrarDados(dados);
-    try { localStorage.setItem(CHAVE_COR_DADOS, dados); } catch {}
   }
 }
 
@@ -3732,6 +3856,7 @@ mostrarTextura(texturaAtual());
 // (data-dados); aqui só o que aparece no botão de escolher.
 const DADOS = {
   marfim: { nome: "Marfim", cor: "#fffdf6", borda: "#c9bfa5", pinta: "#2a1d0e", brilho: "#ffffff" },
+  natal: { nome: "Natal, vermelho com neve", cor: "#b8131f", borda: "#5c0710", pinta: "#ffd873", brilho: "#ee5560" },
   classico: { nome: "Branco com pintas vermelhas", cor: "#fffdf6", borda: "#c9bfa5", pinta: "#c8202f", brilho: "#ffffff" },
   vermelho: { nome: "Vermelho de cassino", cor: "#c8202f", borda: "#6e0b14", pinta: "#fffaf0", brilho: "#f0606b" },
   rosa: { nome: "Rosa", cor: "#c2417f", borda: "#5e1638", pinta: "#fffaf0", brilho: "#ec86b6" },
@@ -3766,8 +3891,8 @@ function pintarDadosDoOutro(caixa, nome) {
 
 function escolherDados(nome) {
   if (!dadosValidos(nome)) return;
+  guardarEscolha(CHAVE_COR_DADOS, nome, dadosAtuais());
   mostrarDados(nome);
-  try { localStorage.setItem(CHAVE_COR_DADOS, nome); } catch {}
   aparenciaMudou();
 }
 
@@ -3775,10 +3900,10 @@ function desenharEscolhaDados() {
   const caixa = document.getElementById("escolha-dados");
   if (!caixa) return;
   const atual = dadosAtuais();
-  caixa.replaceChildren(...Object.entries(DADOS).map(([chave, d]) => {
+  caixa.replaceChildren(...Object.entries(DADOS).filter(naVitrine).map(([chave, d]) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "bolinha-mesa bolinha-dado";
+    b.className = `bolinha-mesa bolinha-dado${chave === DE_NATAL ? " dado-com-neve" : ""}`;
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", chave === atual);
     b.setAttribute("aria-label", d.nome);
@@ -5507,6 +5632,21 @@ function ruido(ctx, { inicio = 0, dur = 0.06, volume = 0.5, freq = 1500, q = 1, 
   fonte.start(ctx.currentTime + inicio);
 }
 
+// Guizos de trenó: chiados bem agudos e curtinhos, em cada tempo.
+function guizos(ctx, tempos, volume = 0.1) {
+  for (const t of tempos) {
+    ruido(ctx, { inicio: t, dur: 0.09, volume, freq: 7600, q: 3 });
+    ruido(ctx, { inicio: t + 0.015, dur: 0.07, volume: volume * 0.8, freq: 5400, q: 5 });
+  }
+}
+// Melodia de sininhos: [frequência, quando, quanto dura]; o brilho é a nota lá em cima.
+function sinos(ctx, notas) {
+  for (const [freq, inicio, dur] of notas) {
+    nota(ctx, freq, inicio, dur + 0.22, { tipo: "triangle", volume: 0.15 });
+    nota(ctx, freq * 3, inicio, Math.min(0.2, dur + 0.05), { tipo: "sine", volume: 0.035 });
+  }
+}
+
 const SONS = {
   // reações: cada emoji com o seu som (tudo sintetizado, sem arquivos)
   palmas(ctx) {
@@ -5594,6 +5734,29 @@ const SONS = {
   reacao(ctx) {
     nota(ctx, 880, 0, 0.07, { tipo: "sine", volume: 0.07 });
     nota(ctx, 1320, 0.05, 0.1, { tipo: "sine", volume: 0.05 });
+  },
+  // Natal: guizos de trenó, "ho ho ho" e as melodias (as duas antigas, de domínio
+  // público): Jingle Bells no YAM e We Wish You a Merry Christmas no pódio.
+  guizos(ctx) { guizos(ctx, [0, 0.13, 0.26, 0.39, 0.52]); },
+  hohoho(ctx) {
+    [0, 0.27, 0.54].forEach((t, i) => {
+      tom(ctx, { tipo: "sawtooth", de: 205 - i * 14, ate: 128 - i * 8, inicio: t, dur: 0.22, volume: 0.2, filtro: 620 });
+      ruido(ctx, { inicio: t, dur: 0.07, volume: 0.16, freq: 900, q: 0.6 });
+    });
+    guizos(ctx, [0.8, 0.93, 1.06], 0.07);
+  },
+  yamDeNatal(ctx) {
+    const mi = 659.25, sol = 783.99, doh = 523.25, re = 587.33;
+    sinos(ctx, [[mi, 0, 0.17], [mi, 0.17, 0.17], [mi, 0.34, 0.34], [mi, 0.68, 0.17], [mi, 0.85, 0.17], [mi, 1.02, 0.34],
+      [mi, 1.36, 0.17], [sol, 1.53, 0.17], [doh, 1.7, 0.25], [re, 1.96, 0.09], [mi, 2.04, 0.7]]);
+    guizos(ctx, [0, 0.34, 0.68, 1.02, 1.36, 1.7, 2.04], 0.06);
+  },
+  podioDeNatal(ctx) {
+    const sol = 392, doh = 523.25, re = 587.33, si = 493.88, la = 440;
+    sinos(ctx, [[sol, 0, 0.26], [doh, 0.26, 0.26], [doh, 0.52, 0.13], [re, 0.65, 0.13], [doh, 0.78, 0.13], [si, 0.91, 0.13],
+      [la, 1.04, 0.26], [la, 1.3, 0.26], [la, 1.56, 0.26], [re, 1.82, 0.26], [re, 2.08, 0.13], [659.25, 2.21, 0.13],
+      [re, 2.34, 0.13], [doh, 2.47, 0.13], [si, 2.6, 0.26], [sol, 2.86, 0.7]]);
+    guizos(ctx, [0.26, 0.78, 1.04, 1.56, 1.82, 2.34, 2.6], 0.05);
   },
   podio(ctx) {
     [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => nota(ctx, f, i * 0.1, 0.35, { volume: 0.14 }));
@@ -5727,7 +5890,7 @@ const CHAVE_NOVIDADES = "yam-novidades";
 // As levas de novidades, da mais antiga para a mais nova: cada item da janela
 // diz a sua (data-desde), e quem já viu uma leva vê só os itens das seguintes.
 // Novidade nova: uma leva nova no fim e os itens com ela.
-const ORDEM_DAS_NOVIDADES = ["desafio-2026-12", "email-2026-12", "desafiar-2026-12", "como-desafio-2026-12"];
+const ORDEM_DAS_NOVIDADES = ["desafio-2026-12", "email-2026-12", "desafiar-2026-12", "como-desafio-2026-12", "natal-2026-12"];
 const NOVIDADES = ORDEM_DAS_NOVIDADES[ORDEM_DAS_NOVIDADES.length - 1];
 
 function fecharNovidades() {
@@ -5747,9 +5910,13 @@ function mostrarNovidadesSePrecisar(tentativa = 0) {
     return;
   }
   const vista = ORDEM_DAS_NOVIDADES.indexOf(vistas); // -1: nunca viu (ou só levas bem antigas): tudo
+  let alguma = false;
   document.querySelectorAll("#janela-novidades li[data-desde]").forEach(li => {
-    li.hidden = ORDEM_DAS_NOVIDADES.indexOf(li.dataset.desde) <= vista;
+    li.hidden = ORDEM_DAS_NOVIDADES.indexOf(li.dataset.desde) <= vista ||
+      (li.hasAttribute("data-so-natal") && !naEpocaDeNatal); // as boas festas, só na época
+    if (!li.hidden) alguma = true;
   });
+  if (!alguma) { fecharNovidades(); return; } // só tinha as de Natal, e já passou
   document.getElementById("janela-novidades").hidden = false;
 }
 
@@ -6514,6 +6681,141 @@ function voltarDoRanking() {
   else if (voltarDoRankingPara === "tela-inicio") mostrarTela("tela-inicio");
   else mostrarTela(voltarDoRankingPara);
 }
+
+// ---------- Natal: a neve e a chave dos enfeites ----------
+// A neve cai num canvas dentro da tela inicial (e só nela: no jogo, atrapalharia
+// ler a tabela), a uns 30 quadros por segundo, e para quando a tela sai, o app
+// vai para o fundo ou o celular pede menos movimento.
+function neveCaindo() {
+  return enfeitado && typeof requestAnimationFrame === "function" && document.visibilityState !== "hidden" &&
+    !document.getElementById("tela-inicio").hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function cuidarDaNeve() {
+  if (!neveCaindo()) {
+    if (quadroDaNeve) cancelAnimationFrame(quadroDaNeve);
+    quadroDaNeve = 0;
+    return;
+  }
+  if (quadroDaNeve) return;
+  if (!medirNeve()) return;
+  neveEm = 0;
+  quadroDaNeve = requestAnimationFrame(cairNeve);
+}
+
+// O canvas do tamanho da tela inicial, com flocos na conta do espaço.
+function medirNeve() {
+  const tela = document.getElementById("neve");
+  const w = tela.clientWidth, h = tela.clientHeight;
+  if (!w || !h) return false;
+  if (areaDaNeve && areaDaNeve.w === w && areaDaNeve.h === h) return true;
+  const nitidez = Math.min(2, window.devicePixelRatio || 1);
+  tela.width = Math.round(w * nitidez);
+  tela.height = Math.round(h * nitidez);
+  const ctx = tela.getContext("2d");
+  ctx.setTransform(nitidez, 0, 0, nitidez, 0, 0);
+  areaDaNeve = { ctx, w, h };
+  const quantos = Math.min(80, Math.round(w * h / 7500));
+  flocosDeNeve = Array.from({ length: quantos }, () => novoFloco(Math.random() * h));
+  return true;
+}
+
+// perto (1) cai rápido e é grande; longe (0) é um pontinho devagar
+function novoFloco(y = -8, daNevasca = false) {
+  const perto = Math.random() ** 1.6;
+  return { x: Math.random() * areaDaNeve.w, y, perto, daNevasca, r: 1.1 + perto * 2.7,
+    cai: (16 + perto * 34) * (daNevasca ? 4 : 1), balanco: 6 + Math.random() * 14, fase: Math.random() * 6.3, gira: Math.random() * 3 };
+}
+
+function cairNeve(agora) {
+  quadroDaNeve = requestAnimationFrame(cairNeve);
+  if (neveEm && agora - neveEm < 30) return;
+  const dt = neveEm ? Math.min(0.1, (agora - neveEm) / 1000) : 0;
+  neveEm = agora;
+  const { ctx, w, h } = areaDaNeve;
+  const claro = temaAtual() === "light"; // no papel creme, o branco precisa de um contorno azulado
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineCap = "round";
+  flocosDeNeve = flocosDeNeve.filter(f => {
+    f.y += f.cai * dt;
+    f.fase += dt * 0.9;
+    f.gira += dt * 0.5;
+    if (f.y < h + 8) return true;
+    if (f.daNevasca) return false; // a nevasca passa
+    Object.assign(f, novoFloco());
+    return true;
+  });
+  for (const f of flocosDeNeve) {
+    const x = f.x + Math.sin(f.fase) * f.balanco;
+    ctx.globalAlpha = 0.55 + f.perto * 0.4;
+    ctx.beginPath();
+    if (f.r > 2.7) { // os de perto têm as seis pontas
+      for (let k = 0; k < 3; k++) {
+        const a = f.gira + k * Math.PI / 3, dx = Math.cos(a) * f.r * 1.5, dy = Math.sin(a) * f.r * 1.5;
+        ctx.moveTo(x - dx, f.y - dy);
+        ctx.lineTo(x + dx, f.y + dy);
+      }
+      if (claro) { ctx.strokeStyle = "#8fb0cc"; ctx.lineWidth = 2.6; ctx.stroke(); }
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    } else {
+      ctx.arc(x, f.y, f.r, 0, 6.2832);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      if (claro) { ctx.strokeStyle = "#9dbad3"; ctx.lineWidth = 0.8; ctx.stroke(); }
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Tocou no boneco de neve: ele pula, os guizos tocam e vem uma nevasca.
+function nevasca() {
+  reanimar(document.getElementById("boneco-de-neve"), "pulando");
+  tocar("guizos");
+  vibrar(30);
+  if (!quadroDaNeve || !areaDaNeve) return;
+  const cabem = Math.max(0, 260 - flocosDeNeve.length); // tocando sem parar, não empilha sem fim
+  for (let i = 0; i < Math.min(90, cabem); i++) flocosDeNeve.push(novoFloco(-8 - Math.random() * areaDaNeve.h * 0.9, true));
+}
+
+// Confere a data e a chave: enfeita (ou desenfeita) e, passada a época, devolve
+// os dados e a textura de antes. Vale também para o app aberto na virada do dia.
+function conferirNatal() {
+  naEpocaDeNatal = epocaDeNatal();
+  enfeitado = naEpocaDeNatal && !enfeitesDesligados();
+  document.documentElement.toggleAttribute("data-natal", enfeitado);
+  document.getElementById("linha-enfeites").hidden = !naEpocaDeNatal;
+  document.getElementById("botao-enfeites").setAttribute("aria-checked", enfeitado);
+  if (!naEpocaDeNatal) {
+    voltarDoNatal(CHAVE_COR_DADOS, "marfim", dadosValidos, mostrarDados);
+    voltarDoNatal(CHAVE_TEXTURA, texturaDe(null, mesaAtual()), texturaValida, mostrarTextura);
+  }
+  desenharEscolhaDados(); // a opção de Natal entra ou sai da vitrine
+  desenharEscolhaTextura();
+  cuidarDaNeve();
+}
+
+function alternarEnfeites() {
+  try { localStorage.setItem(CHAVE_ENFEITES, enfeitado ? "0" : "1"); } catch {}
+  conferirNatal();
+  if (enfeitado) tocar("guizos"); // amostra ao ligar
+}
+
+// "Escolher agora", nas novidades: abre Mais já nas cores.
+function verEscolhasDeNatal() {
+  abrirMais();
+  document.getElementById("rotulo-dados").scrollIntoView({ block: "center" });
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { cuidarDaNeve(); return; }
+  if (epocaDeNatal() !== naEpocaDeNatal) conferirNatal();
+  if (enfeitado) document.getElementById("inicio-ola").textContent = saudacaoDoInicio(nomeJogador); // virou o dia
+  cuidarDaNeve();
+});
+window.addEventListener("resize", () => { if (quadroDaNeve) medirNeve(); });
+conferirNatal();
 
 // ---------- teclado (computador) ----------
 // Esc fecha a janela que estiver aberta por cima (a de cima primeiro).

@@ -2808,7 +2808,7 @@ function registrarResultado() {
 function confetePodio(mesa) {
   soltarConfete(80, mesa);
   vibrar([40, 60, 40, 60, 120]);
-  tocar("podio");
+  tocar(enfeitado ? "podioDeNatal" : "podio");
 }
 
 // Fechar o pódio encerra a partida em família neste celular.
@@ -3543,12 +3543,12 @@ setInterval(conferirLembrete, 5000);
 // todos da sala, com o nome de quem mandou. Vai no próprio jogador
 // (jogadores/<uid>/reacao), que cada um já pode gravar: não precisa de regra nova.
 
-const REACOES = ["👏", "😂", "😡", "😭", "💩", "😮", "🎉"];
+const REACOES = ["👏", "😂", "😡", "😭", "💩", "😮", "🎉", "🎅"]; // 🎅: o botão só aparece no Natal
 // Quem está numa versão diferente do app pode mandar um emoji que não está na
 // lista daqui: mostra assim mesmo (qualquer emoji curto), só sem som próprio.
 const ehEmoji = e => typeof e === "string" && e.length <= 8 && /\p{Extended_Pictographic}/u.test(e);
 // cada emoji tem um som e um jeito de se mexer (style.css: .reacao-<nome>)
-const JEITO_DA_REACAO = { "👏": "palmas", "😂": "risada", "😡": "bravo", "😭": "chorando", "💩": "coco", "😮": "surpreso", "🎉": "festa" };
+const JEITO_DA_REACAO = { "👏": "palmas", "😂": "risada", "😡": "bravo", "😭": "chorando", "💩": "coco", "😮": "surpreso", "🎉": "festa", "🎅": "natal" };
 let reacoesVistas = null;     // uid -> id da última reação já mostrada (null: ainda não olhou a sala)
 let ultimaReacaoEnviada = 0;
 
@@ -3749,9 +3749,9 @@ function mostrarReacao(emoji, nome, uid = null) {
   el.append(simbolo, bolinhaDeQuemMandou(nome, uid));
   area.appendChild(el);
   setTimeout(() => el.remove(), 2800);
-  tocar(jeito === "festa" ? "festaReacao" : jeito || "reacao");
-  // 🎉: chove confete enquanto continuarem mandando
-  if (jeito === "festa" && !matchMedia("(prefers-reduced-motion: reduce)").matches) chuvaDeConfete();
+  tocar(jeito === "festa" ? "festaReacao" : jeito === "natal" ? "hohoho" : jeito || "reacao");
+  // 🎉 (e o 🎅): chove confete enquanto continuarem mandando
+  if ((jeito === "festa" || jeito === "natal") && !matchMedia("(prefers-reduced-motion: reduce)").matches) chuvaDeConfete();
 }
 
 // Mensagem do chat subindo na tela, como as reações (com o chat fechado), com a

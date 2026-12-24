@@ -1149,3 +1149,14 @@ test("app: a dica só aparece quando pede (Ver dica), vale só para os dados de 
   ana.rodar("verDica()");
   assert.equal(ana.rodar("dicaPedida()"), true);
 });
+
+test("sala simulada: o Papai Noel (reação de Natal) chega aos outros, com o som dele, e fica no chat", async () => {
+  const banco = new Banco();
+  const { codigo, ana, bia } = await salaComTres(banco);
+  bia.rodar("globalThis.__sons = []; tocar = nome => { __sons.push(nome); }");
+  ana.familia('reagir("🎅")');
+  await assentar();
+  assert.equal(banco.ler(`partidas/${codigo}/jogadores/uidAna/reacao/e`), "🎅");
+  assert.ok(JSON.parse(bia.rodar("JSON.stringify(__sons)")).includes("hohoho"), "Bia ouve o ho ho ho");
+  assert.ok(bia.familia('mensagensDaSala().some(m => m.emoji === "🎅")'), "e a reação fica no chat");
+});

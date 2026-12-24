@@ -3002,6 +3002,7 @@ button.podio-nome {
   width: 100%;
   max-width: 520px;
   min-height: 0;
+  flex-shrink: 1; /* em tela baixa, encolhe e rola por dentro (senão o fim ficava cortado) */
   margin: 0 auto;
   overflow-y: auto;
   padding-bottom: 8px;
@@ -3311,6 +3312,9 @@ tbody td.brilhar { animation: brilhar 0.6s ease-in-out 3; }
 :root[data-textura="couro"][data-mesa] { --textura-mesa: var(--textura-couro); }
 :root[data-textura="losangos"],
 :root[data-textura="losangos"][data-mesa] { --textura-mesa: var(--textura-losangos); }
+:root { --textura-natal: linear-gradient(rgba(255,255,255,.07), rgba(0,0,0,.08)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cg stroke='%23fff' stroke-opacity='.2' stroke-width='1.3' stroke-linecap='round' fill='none'%3E%3Cpath d='M16 6v20M7.3 11l17.4 10M24.7 11L7.3 21M13.5 8.5L16 10.8l2.5-2.3M13.5 23.5l2.5-2.3 2.5 2.3'/%3E%3Cpath d='M47 36v14M41 39.5l12 7M53 39.5l-12 7'/%3E%3C/g%3E%3Cpath d='M46 9l1.5 3.2 3.5.4-2.6 2.4.7 3.4L46 16.7l-3.1 1.7.7-3.4L41 12.6l3.5-.4z' fill='%23f7c948' fill-opacity='.38'/%3E%3Cg fill='%23fff' fill-opacity='.2'%3E%3Ccircle cx='14' cy='46' r='1.8'/%3E%3Ccircle cx='30' cy='56' r='1.2'/%3E%3Ccircle cx='32' cy='32' r='1.2'/%3E%3Ccircle cx='60' cy='26' r='1.3'/%3E%3C/g%3E%3C/svg%3E"); }
+:root[data-textura="natal"],
+:root[data-textura="natal"][data-mesa] { --textura-mesa: var(--textura-natal); }
 :root[data-textura="nao"],
 :root[data-textura="nao"][data-mesa] { --textura-mesa: none; }
 
@@ -3382,7 +3386,13 @@ button.pilula-textura:active { transform: scale(0.94); box-shadow: none; }
   --dado-sombra: #0b3a21;
   --dado-pinta: #fffaf0;
 }
-:root[data-dados="preto"] .dado i { box-shadow: inset 0 -1px 1px rgba(0, 0, 0, 0.5); } /* pinta dourada com brilho */
+:root[data-dados="natal"] {
+  --dado: #b8131f;
+  --dado-fundo: radial-gradient(circle at 30% 26%, #ee5560, #b8131f 55%, #930c17);
+  --dado-sombra: #5c0710;
+  --dado-pinta: #ffd873;
+}
+:root[data-dados="preto"] .dado i, :root[data-dados="natal"] .dado i { box-shadow: inset 0 -1px 1px rgba(0, 0, 0, 0.5); } /* pinta dourada com brilho */
 
 /* escolher os dados: um "três" em cada cor */
 button.bolinha-dado {
@@ -4425,3 +4435,155 @@ button.faixa-desafio:active { transform: scale(0.98); box-shadow: none; }
 .dica-email .link { display: inline; min-height: 0; padding: 0 2px; font-size: inherit; }
 .dica-email strong { color: var(--texto); word-break: break-all; }
 .email-pendente { color: var(--perigo); }
+
+/* ---------- Natal (1/12 a 6/1; app.js: epocaDeNatal) ---------- */
+/* Tudo o que é enfeite tem a classe so-natal e só aparece com data-natal na página. */
+:root:not([data-natal]) .so-natal { display: none !important; }
+:root {
+  --neve-monte: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='16' preserveAspectRatio='none' viewBox='0 0 120 16'%3E%3Cpath d='M0 9C5 3 14 5 21 3S38 0 49 2s17-1 27 0 15 3 24 2 15 1 20 5c-3 3-7 2-9 0-2 5-8 5-10 0-3 3-7 2-9 0-2 8-9 7-10 0-4 3-9 2-11 0-1 5-7 5-9 0-4 3-8 3-11 0-2 7-9 7-11 0-3 2-7 2-9 0-2 5-8 4-10 0-2 2-9 3-11 0z' fill='%23fff' stroke='%23bcd0e2' stroke-width='.8'/%3E%3C/svg%3E");
+  --neve-dado: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 54 14' preserveAspectRatio='none'%3E%3Cpath d='M2.5 8C2 3.5 8 .8 14 1.5 21-.2 34-.2 41 1.5 48 .8 52 4 51.5 8c-1 3.5-4.5 3.5-5.5.5-1.5-2-4.5-1.5-5.5.5-1 4-5.5 4-6.5 0-1.5-2.5-5-2.5-6 0-1 2.5-4.5 2.5-5.5 0-1.5-2.5-5.5-2.5-6.5.5-1 3.5-5 3.5-6 0C8 7.5 4.5 7.5 4 9.5 3.5 10 2.8 9.5 2.5 8z' fill='%23fff' stroke='%23c9d8e6' stroke-width='.7'/%3E%3C/svg%3E");
+  --ceu: #cfe2ef;
+  --monte-perto: #ffffff;
+  --monte-longe: #e6eff7;
+  --monte-borda: #c4d6e6;
+}
+:root[data-theme="dark"] { --ceu: #1c2f49; --monte-perto: #a9bdd3; --monte-longe: #5d7694; --monte-borda: #7f97b2; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --ceu: #1c2f49; --monte-perto: #a9bdd3; --monte-longe: #5d7694; --monte-borda: #7f97b2; }
+}
+
+/* o gorro no dado do logo (com uma folga em cima, senão a tela inicial, que rola, o corta) */
+.logo-dado { overflow: visible; }
+:root[data-natal] .inicio { --vao: 8px; gap: var(--vao); margin-top: -10px; padding-top: 10px; max-height: calc(100% + 10px); }
+/* as luzinhas cabem no mesmo espaço de antes: os vãos ficam um tico menores */
+:root[data-natal] .inicio-grade { gap: var(--vao); }
+:root[data-natal] .inicio-ola { margin: 0 70px 2px 0; }
+:root[data-natal] .inicio-topo .logo { padding-left: 3px; }
+
+/* o fio de luzinhas, de ponta a ponta: o fio com as lâmpadas apagadas embaixo e
+   dois grupos de lâmpadas acesas por cima, um acendendo quando o outro apaga */
+.luzinhas {
+  position: relative;
+  flex: none;
+  height: 28px;
+  margin: -4px 0 -8px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='28'%3E%3Cpath d='M0 3Q52 21 104 3' fill='none' stroke='%232f5a3e' stroke-width='1.6'/%3E%3Cpath d='M10.8 10.4h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%23ff4b57' fill-opacity='.45'/%3E%3Cpath d='M11.1 6.5h3.8v4.2h-3.8z' fill='%232f5a3e'/%3E%3Cpath d='M36.8 14.9h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%23ffcf3f' fill-opacity='.45'/%3E%3Cpath d='M37.1 11.0h3.8v4.2h-3.8z' fill='%232f5a3e'/%3E%3Cpath d='M62.8 14.9h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%2335c46a' fill-opacity='.45'/%3E%3Cpath d='M63.1 11.0h3.8v4.2h-3.8z' fill='%232f5a3e'/%3E%3Cpath d='M88.8 10.4h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%2355a8ff' fill-opacity='.45'/%3E%3Cpath d='M89.1 6.5h3.8v4.2h-3.8z' fill='%232f5a3e'/%3E%3C/svg%3E") left top / 104px 28px round no-repeat;
+}
+.luzinhas i { position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='28'%3E%3Ccircle cx='13' cy='14.9' r='9' fill='%23ff4b57' fill-opacity='.28'/%3E%3Cpath d='M10.8 10.4h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%23ff4b57'/%3E%3Ccircle cx='12' cy='13.9' r='1.1' fill='%23fff' fill-opacity='.85'/%3E%3Ccircle cx='65' cy='19.4' r='9' fill='%2335c46a' fill-opacity='.28'/%3E%3Cpath d='M62.8 14.9h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%2335c46a'/%3E%3Ccircle cx='64' cy='18.4' r='1.1' fill='%23fff' fill-opacity='.85'/%3E%3C/svg%3E") left top / 104px 28px round no-repeat; }
+.luzinhas i + i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='28'%3E%3Ccircle cx='39' cy='19.4' r='9' fill='%23ffcf3f' fill-opacity='.28'/%3E%3Cpath d='M36.8 14.9h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%23ffcf3f'/%3E%3Ccircle cx='38' cy='18.4' r='1.1' fill='%23fff' fill-opacity='.85'/%3E%3Ccircle cx='91' cy='14.9' r='9' fill='%2355a8ff' fill-opacity='.28'/%3E%3Cpath d='M88.8 10.4h4.4c2 2.6 2 7.2-2.2 10.2-4.2-3-4.2-7.6-2.2-10.2z' fill='%2355a8ff'/%3E%3Ccircle cx='90' cy='13.9' r='1.1' fill='%23fff' fill-opacity='.85'/%3E%3C/svg%3E"); }
+@media (prefers-reduced-motion: no-preference) {
+  .luzinhas i { animation: piscar 1.5s ease-in-out infinite alternate; }
+  .luzinhas i + i { animation-delay: -1.5s; }
+}
+@keyframes piscar { 0%, 25% { opacity: 1; } 75%, 100% { opacity: 0.12; } }
+
+/* neve acumulada em cima do botão principal do início e da janela dos dados */
+:root[data-natal] .inicio-grande.principal,
+:root[data-natal] .caixa-dados { position: relative; }
+:root[data-natal] .inicio-grande.principal::before,
+:root[data-natal] .caixa-dados::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 9px;
+  right: 9px;
+  height: 16px;
+  background: var(--neve-monte) left top / 120px 16px round no-repeat;
+  pointer-events: none;
+}
+
+/* a tela inicial: a paisagem fica com o que sobrar embaixo e vai até a borda da tela */
+:root[data-natal] #tela-inicio { position: relative; }
+.cena-natal {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: auto;
+  margin: 0 calc(-1 * max(10px, env(safe-area-inset-right))) calc(-8px - env(safe-area-inset-bottom)) calc(-1 * max(10px, env(safe-area-inset-left)));
+  overflow: hidden;
+  background: linear-gradient(transparent, var(--ceu));
+}
+.cena-natal svg { display: block; }
+.cena-chao { position: absolute; left: 0; bottom: 0; width: 100%; height: min(72%, 130px); }
+.monte-longe { fill: var(--monte-longe); }
+.monte-perto { fill: var(--monte-perto); stroke: var(--monte-borda); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.cena-pinheiros { position: absolute; left: 12px; bottom: 7%; width: 46%; height: min(86%, 150px); }
+.folha { fill: #1f7a45; stroke: #0f4d2a; stroke-width: 1; stroke-linejoin: round; }
+.neve-na-folha { fill: #fff; }
+.cena-casa { position: absolute; right: 14px; bottom: 6%; width: 42%; height: min(74%, 120px); }
+/* o boneco: em pé na neve do botão, do lado do "Feliz Natal" (não ocupa espaço na coluna) */
+.poleiro { position: relative; height: 0; margin-bottom: calc(-1 * var(--vao)); }
+.boneco-de-neve {
+  position: absolute;
+  right: 14px;
+  bottom: calc(-6px - var(--vao));
+  width: 54px;
+  height: 80px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  transform-origin: 50% 100%;
+}
+.boneco-de-neve:active { box-shadow: none; transform: scale(0.96); }
+.boneco-de-neve svg { width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.dado-de-neve > rect { fill: #fdfeff; stroke: #a9bfd4; stroke-width: 1.4; }
+.dado-de-neve g circle { fill: #2a1d0e; }
+@media (prefers-reduced-motion: no-preference) {
+  .boneco-de-neve.pulando { animation: boneco-pula 0.6s cubic-bezier(0.3, 0.7, 0.4, 1); }
+}
+@keyframes boneco-pula {
+  0%, 100% { transform: none; }
+  15% { transform: scale(1.08, 0.9); }
+  45% { transform: translateY(-16px) rotate(-5deg) scale(0.97, 1.05); }
+  75% { transform: scale(1.05, 0.95); }
+}
+.neve {
+  position: absolute;
+  inset: 0 calc(-1 * max(10px, env(safe-area-inset-right))) calc(-8px - env(safe-area-inset-bottom)) calc(-1 * max(10px, env(safe-area-inset-left)));
+  width: calc(100% + 2 * max(10px, env(safe-area-inset-left)));
+  height: calc(100% + 8px + env(safe-area-inset-bottom));
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* os dados de Natal: vermelhos, pontos dourados e neve em cima (parados; girando, sem ela) */
+:root[data-dados="natal"] .dado:not(.rolando)::before,
+.dado-com-neve::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -1px;
+  right: -1px;
+  height: 14px;
+  background: var(--neve-dado) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-dados="natal"] .dado.quicando::before { animation: aparecer 0.3s ease-out 0.12s both; }
+}
+button.dado-com-neve { position: relative; }
+.dado-com-neve::before { top: -5px; height: 11px; }
+
+/* o gorro de quem ganhou, no pódio */
+:root[data-natal] .podio { margin-top: 30px; }
+.gorro-do-campeao { position: absolute; left: 50%; top: -23px; width: 46px; height: 37px; margin-left: -23px; transform: rotate(-10deg); }
+
+/* confete de Natal */
+.confete .natal-caindo {
+  position: absolute;
+  top: -30px;
+  width: var(--tamanho, 18px);
+  height: var(--tamanho, 18px);
+  animation-name: cair;
+  animation-timing-function: ease-in;
+  animation-fill-mode: forwards;
+}
+.confete .natal-caindo svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(40, 60, 90, 0.45)); }
+
+/* Mais: a chave dos enfeites */
+.linha-enfeites span small { display: block; font-size: 12px; color: var(--texto-suave); }
+.linha-enfeites[hidden] { display: none; }
+.reacao-natal { animation: reacao-natal 0.5s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .reacao-natal { animation: none; } }
+@keyframes reacao-natal { from { transform: rotate(-12deg); } to { transform: rotate(12deg) scale(1.12); } }
