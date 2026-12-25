@@ -1,4 +1,4 @@
-// YAM v182
+// YAM v183
 // Motor da dica de jogada, sem tela: o app usa para a dica, e o treino
 // (treino/) usa para jogar milhões de partidas simuladas.
 //

@@ -1,4 +1,4 @@
-// YAM v182
+// YAM v183
 // Partida em família: cada um joga no próprio celular e os placares só
 // aparecem para todos quando o último jogador termina (pódio).
 // Usa Firebase (login anônimo, ou com email e senha ligados a ele, + Realtime Database).
@@ -2010,8 +2010,7 @@ const botaoDePessoa = (texto, classe, acao, rotulo) => {
 
 function desenharAmigos(mensagem = "") {
   if (!$("tela-amigos")) return;
-  const status = $("amigos-status");
-  status.textContent = mensagem;
+  falar("amigos", mensagem);
   const mostrar = !mensagem && !carregandoAmigos;
   $("amigos-adicionar").hidden = !lerUsuario() || (!!mensagem && !carregandoAmigos);
   for (const id of ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes", "amigos-bloqueados"]) $(id).hidden = !mostrar;
@@ -2236,6 +2235,7 @@ function desenharConvites(mensagem = "") {
     : convidarSoAmigos ? "Só os seus amigos aparecem aqui, e nenhum está fora da sala. Adicione amigos ou mande o código por mensagem."
     : "Ainda não tem mais ninguém com nome de usuário no app. Mande o código por mensagem.");
   $("convidar-amigos").hidden = !!mensagem || !convidarSoAmigos;
+  $("convidar-amigos").className = `${mostrar.length ? "link" : "principal"} convidar-amigos`;
   const online = mensagem ? [] : onlineParaConvidar();
   const botaoOnline = $("convidar-online");
   botaoOnline.hidden = online.length < 2; // (com um só, o botão dele já está ali)
@@ -3680,7 +3680,10 @@ function desenharChat(paraOFim = false) {
   const noFim = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 60;
   const ms = mensagensDaSala().slice(-150);
   if (!ms.length) {
-    lista.replaceChildren(elemento("li", "chat-vazio", "Nenhuma mensagem ainda. Diga oi!"));
+    const vazio = elemento("li", "chat-vazio");
+    vazio.innerHTML = document.querySelector(".logo-dado").outerHTML;
+    vazio.append(elemento("span", "chat-balao", "Nenhuma mensagem ainda. Diga oi!"));
+    lista.replaceChildren(vazio);
     return;
   }
   // só refaz as linhas que mudaram: assim o toque numa mensagem não se perde
@@ -4425,6 +4428,7 @@ function desenharDesafiar(mensagem = "") {
   vazio.textContent = mensagem || (amigos.length ? "Ninguém com esse nome."
     : "Você ainda não tem amigos no YAM. Adicione em Amigos: quem já jogou em sala com você aparece lá como sugestão.");
   $("desafiar-amigos").hidden = !!mensagem;
+  $("desafiar-amigos").className = `${mostrar.length ? "link" : "principal"} convidar-amigos`; // (sem ninguém, é o que dá para fazer)
 }
 
 // ---------- perfil do amigo ----------

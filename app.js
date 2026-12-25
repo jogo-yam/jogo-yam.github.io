@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 182;
+const VERSAO = 183;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -47,6 +47,14 @@ function saudacaoDoInicio(nome, agora = new Date()) {
     : dia === "31/12" || dia === "1/1" ? "Feliz Ano Novo" : "";
   if (festa) return nome ? `${festa}, ${nome}!` : `${festa}!`;
   return nome ? `Olá, ${nome}!` : "Bora jogar?";
+}
+
+// Escreve o cumprimento no balão. Nome comprido: a letra diminui (no style.css) até
+// a maior palavra caber.
+function cumprimentar(nome) {
+  const ola = document.getElementById("inicio-ola");
+  ola.textContent = saudacaoDoInicio(nome);
+  ola.style.setProperty("--letras", Math.max(...ola.textContent.split(/\s+/).map(palavra => palavra.length)));
 }
 
 // Ícone desenhado (o mesmo em todo celular, ao contrário dos emojis).
@@ -327,7 +335,7 @@ function marcarRiscados(tbody, valores) {
     td.classList.toggle("riscado", risco);
     if (!risco) td.classList.remove("riscando");
   });
-  if (riscou) tocar("riscar");
+  if (riscou) { tocar("riscar"); reagirNaPartida("triste"); }
 }
 
 // Devolve a mensagem de erro, ou null se o valor pode ficar.
@@ -903,6 +911,8 @@ function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = f
   else { fileira.appendChild(botaoNao); fileira.after(botaoOutro); }
   botaoOutro.className = trocar ? "" : "link";
   botaoNao.className = trocar ? "link" : "";
+  // o personagem reage: assustado no que apaga, triste no que não deu certo
+  mudarCara(document.getElementById("janela-pergunta"), perigo ? "susto" : /^Não|Sem /.test(titulo) ? "triste" : "feliz");
   document.getElementById("janela-pergunta").hidden = false;
   (semPrincipal && nao ? botaoNao : botaoSim).focus();
   return new Promise(resolve => {
@@ -1055,6 +1065,19 @@ const comoParou = j => (j.recusou ? "recusou" : j.desistiu ? "desistiu" : "não 
 // os que existem, e o pódio fica centralizado.
 const ordemDosDegraus = terminaram => [1, 0, 2].filter(i => terminaram[i]);
 
+// A ficha da pessoa de pé, com pernas e braços (cada colocação com um gesto) e, no 1º
+// lugar, a coroa.
+function fichaDePe(ficha, posicao) {
+  const n = Math.min(posicao, 3);
+  const desenho = (dentro, classe = "") => `<svg${classe} viewBox="0 0 460 460" aria-hidden="true">${dentro}</svg>`;
+  const el = document.createElement("div");
+  el.className = "jogador";
+  el.innerHTML = desenho(`<use class="braco-e" href="#ficha-be${n}"/><use class="braco-d" href="#ficha-bd${n}"/><use href="#ficha-pernas"/>`);
+  el.appendChild(ficha);
+  if (n === 1) el.insertAdjacentHTML("beforeend", desenho('<use href="#ficha-coroa"/>', ' class="coroa"'));
+  return el;
+}
+
 function desenharPodio(p, verTabela, partidaDoHistorico = null) {
   const el = id => document.getElementById(id);
   podioNaTela = p;
@@ -1092,7 +1115,7 @@ function desenharPodio(p, verTabela, partidaDoHistorico = null) {
     const bloco = document.createElement("div");
     bloco.className = "bloco-degrau";
     bloco.textContent = `${j.posicao}º`;
-    coluna.append(medalha, nome, pontos, bloco);
+    coluna.append(fichaDePe(medalha, j.posicao), bloco, nome, pontos);
     coluna.classList.add(`pos-${Math.min(j.posicao, 3)}`); // altura do degrau segue a colocação (empate = mesma altura)
     if (j.eu) coluna.classList.add("eu");
     degraus.appendChild(coluna);
@@ -1263,7 +1286,10 @@ function emDuasLinhas(ctx, texto, largura) {
 }
 
 // ---------- desenhos das imagens de compartilhar ----------
-const fonteTitulo = tam => `600 ${tam}px "Fredoka", "Nunito", system-ui, sans-serif`;
+// O mesmo desenho do app: parede com raios, mesa de feltro, papel com contorno de tinta
+// e o personagem. As cores são fixas: a imagem sai igual no claro e no escuro.
+const fonteTitulo = tam => `400 ${tam}px "Titan One", "Nunito", system-ui, sans-serif`;
+const TINTA = "#2a1d0e", PAPEL = "#fffaf0", OURO = "#f2b53a", LAPIS = "#6d5b3d", LINHA_DO_PAPEL = "#e3d4b0";
 
 // A textura da mesa (a mesma do app, desenhada maior) para pintar o feltro.
 // Sem textura, ou se o celular não deixar usar o desenho: feltro liso.
@@ -1288,70 +1314,199 @@ async function texturaParaImagem(ctx) {
   }
 }
 
-// Pinta um pedaço de feltro (com a luz suave de cima) no caminho atual, ou num retângulo.
-function pintarFeltro(ctx, x, y, w, h, cor, textura, raio = 0) {
-  ctx.save();
-  ctx.beginPath();
-  if (raio) retanguloArredondado(ctx, x, y, w, h, raio);
-  else ctx.rect(x, y, w, h);
-  ctx.clip();
-  ctx.fillStyle = cor;
-  ctx.fillRect(x, y, w, h);
-  if (textura) {
-    ctx.fillStyle = textura;
-    ctx.fillRect(x, y, w, h);
+// Um desenho da página (o personagem, as pernas e os braços das fichas, a coroa) vira
+// figura para pôr na imagem. Se o celular não deixar, a imagem sai sem ele.
+async function figuraDaPagina(miolo, caixa, largura, altura, rindo = false) {
+  try {
+    const usados = new Map(), cor = nome => getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+    const juntar = texto => {
+      for (const [, id] of texto.matchAll(/href="#([^"]+)"/g)) {
+        const peca = !usados.has(id) && !miolo.includes(`id="${id}"`) && document.getElementById(id);
+        if (!peca) continue;
+        usados.set(id, peca.outerHTML);
+        juntar(peca.outerHTML);
+      }
+    };
+    juntar(miolo);
+    const estilo = `.vt{fill:${TINTA}}.vc{fill:${cor("--dc")}}.vs{fill:${cor("--ds")}}.vp{fill:${cor("--dp")}}.vl{fill:#fffdf6}.vm{fill:#d8c9a4}.vo{fill:#f2b53a}.vq{fill:#c4922d}.vb{fill:#fff}`
+      + `.halo,.b-acena,.palpebra,${rindo ? ".rosto-n" : ".rosto-v"}${enfeitado ? "" : ",.so-natal"}{display:none}`;
+    const img = new Image();
+    img.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(largura)}" height="${Math.round(altura)}" viewBox="${caixa}"><style>${estilo}</style><defs>${[...usados.values()].join("")}</defs>${miolo}</svg>`)}`;
+    await img.decode();
+    const teste = document.createElement("canvas").getContext("2d");
+    teste.drawImage(img, 0, 0, 1, 1);
+    teste.getImageData(0, 0, 1, 1); // (o mesmo cuidado da textura)
+    return img;
+  } catch {
+    return null;
   }
-  const luz = ctx.createLinearGradient(0, y, 0, y + h);
-  luz.addColorStop(0, "rgba(255,255,255,0.08)");
-  luz.addColorStop(1, "rgba(0,0,0,0.1)");
-  ctx.fillStyle = luz;
-  ctx.fillRect(x, y, w, h);
+}
+
+// Letra com contorno e "chão" de tinta, como nos títulos do app.
+function letraDesenhada(ctx, texto, x, y, tam, cor) {
+  ctx.font = fonteTitulo(tam);
+  ctx.lineJoin = "round";
+  ctx.lineWidth = tam * 0.17;
+  ctx.strokeStyle = TINTA;
+  for (const desce of [0.1, 0.05, 0]) ctx.strokeText(texto, x, y + tam * desce);
+  ctx.fillStyle = cor;
+  ctx.fillText(texto, x, y);
+}
+
+// "YAM" em letras de feltro, cada uma um pouco torta (no Natal, com neve em cima).
+function marcaNaImagem(ctx, x, y, tam, cor) {
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  let ate = x;
+  const letras = [["Y", -0.1], ["A", 0.08], ["M", -0.07]].map(([letra, giro]) => {
+    ctx.font = fonteTitulo(tam);
+    const l = { letra, giro, x: ate, w: ctx.measureText(letra).width };
+    ate += l.w * 0.98;
+    return l;
+  });
+  for (const camada of ["contorno", "letra"]) {
+    for (const l of letras) {
+      ctx.save();
+      ctx.translate(l.x + l.w / 2, y);
+      ctx.rotate(l.giro);
+      if (camada === "contorno") {
+        ctx.strokeStyle = TINTA;
+        ctx.lineJoin = "round";
+        ctx.lineWidth = tam * 0.16;
+        for (const desce of [0.11, 0.055, 0]) ctx.strokeText(l.letra, -l.w / 2, tam * desce);
+      } else {
+        // (o fio claro separa a letra do contorno em qualquer mesa, até na preta)
+        ctx.strokeStyle = mesaAtual() === "preto" ? "#e8bf55" : PAPEL;
+        ctx.lineJoin = "round";
+        ctx.lineWidth = tam * 0.03;
+        ctx.strokeText(l.letra, -l.w / 2, 0);
+        ctx.fillStyle = cor;
+        ctx.fillText(l.letra, -l.w / 2, 0);
+      }
+      ctx.restore();
+    }
+  }
   ctx.restore();
 }
 
-// No Natal: flocos na faixa do topo e o gorro no dado (x, y: o canto de cima, à
-// esquerda, do dado; t: o tamanho dele).
-function enfeitarImagem(ctx, largura, altura, x, y, t) {
-  if (!enfeitado || typeof Path2D !== "function") return;
+// Peça de papel com o contorno um pouco torto e o "chão" de tinta. O que vai dentro
+// (a faixa do cabeçalho, por exemplo) é pintado antes do contorno, sem passar dele.
+function pecaDesenhada(ctx, x, y, w, h, cor, { raio = 26, grosso = 8, chao = 10, dentro = null } = {}) {
+  const contorno = desce => {
+    const a = y + desce, b = a + h, c = x + w;
+    ctx.beginPath();
+    ctx.moveTo(x + raio, a + 2);
+    ctx.quadraticCurveTo(x + w * 0.45, a - 5, c - raio, a + 1);
+    ctx.quadraticCurveTo(c, a, c - 1, a + raio);
+    ctx.quadraticCurveTo(c + 4, a + h / 2, c - 2, b - raio);
+    ctx.quadraticCurveTo(c, b, c - raio, b - 1);
+    ctx.quadraticCurveTo(x + w * 0.55, b + 5, x + raio, b);
+    ctx.quadraticCurveTo(x, b, x + 1, b - raio);
+    ctx.quadraticCurveTo(x - 4, a + h / 2, x + 2, a + raio);
+    ctx.quadraticCurveTo(x, a, x + raio, a + 2);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineWidth = grosso;
+  ctx.strokeStyle = ctx.fillStyle = TINTA;
+  if (chao) { contorno(chao); ctx.fill(); ctx.stroke(); }
+  contorno(0);
+  ctx.fillStyle = cor;
+  ctx.fill();
+  if (dentro) { ctx.save(); ctx.clip(); dentro(); ctx.restore(); contorno(0); }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Neve pousada em cima de uma peça (só no Natal). pinga: o quanto ela escorre.
+function neveEmCima(ctx, x, y, w, pinga = 1) {
+  if (!enfeitado) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, largura, altura);
-  ctx.clip();
-  ctx.strokeStyle = ctx.fillStyle = "#ffffff";
-  ctx.lineCap = "round";
-  for (let i = 0; i < 46; i++) {
-    // espalhados, sempre nos mesmos lugares
-    const fx = (i * 0.6180339 % 1) * largura, fy = (i * 0.7548776 % 1) * altura, r = 3 + (i * 7 % 5) * 2.6;
-    ctx.globalAlpha = 0.16 + (i % 4) * 0.07;
-    ctx.beginPath();
-    if (i % 3) { ctx.arc(fx, fy, r * 0.55, 0, 2 * Math.PI); ctx.fill(); continue; }
-    ctx.lineWidth = Math.max(2, r * 0.28);
-    for (let k = 0; k < 3; k++) {
-      const a = k * Math.PI / 3 + i, dx = Math.cos(a) * r * 1.3, dy = Math.sin(a) * r * 1.3;
-      ctx.moveTo(fx - dx, fy - dy);
-      ctx.lineTo(fx + dx, fy + dy);
-    }
-    ctx.stroke();
+  ctx.moveTo(x - 6, y + 14);
+  ctx.quadraticCurveTo(x - 4, y - 16, x + 22, y - 16);
+  ctx.lineTo(x + w - 22, y - 16);
+  ctx.quadraticCurveTo(x + w + 4, y - 16, x + w + 6, y + 14);
+  const ondas = Math.max(3, Math.round(w / 74)), passo = (w + 12) / ondas;
+  for (let i = 0; i < ondas; i++) {
+    const de = x + w + 6 - i * passo;
+    ctx.quadraticCurveTo(de - passo / 2, y + 14 + (i % 2 ? 26 : 38) * pinga, de - passo, y + 14);
   }
-  ctx.restore();
-  // o gorro (o mesmo desenho do símbolo i-gorro do index.html)
-  ctx.save();
-  ctx.translate(x - t * 0.06, y - t * 0.55);
-  ctx.rotate(-0.12);
-  ctx.scale(t / 32, t / 32);
-  ctx.fillStyle = "#d42a35";
-  ctx.strokeStyle = "#8d1620";
-  const gorro = new Path2D("M5 24.5C5.5 12 13 2.5 23 2.5c7.5 0 12 5.5 12.5 13.5l-3.5 1.5c-1.5-4-3.5-5.5-6-4.5 2.5 3 3.5 7 3.5 11.5z");
-  ctx.fill(gorro);
-  ctx.stroke(gorro);
+  ctx.closePath();
   ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#c3cedb";
-  retanguloArredondado(ctx, 1.5, 22, 31, 8.5, 4.2);
+  ctx.strokeStyle = TINTA;
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 7;
   ctx.fill();
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(34, 18, 4.7, 0, 2 * Math.PI);
+  ctx.restore();
+}
+
+// O fundo das imagens: a parede com os raios, a borda de madeira e a mesa de feltro.
+function cenaDaImagem(ctx, W, H, mesa, centro) {
+  ctx.fillStyle = "#f4ecd8";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#ecdfbf";
+  for (let i = 0; i < 15; i++) {
+    const a = (i * 24 + 5) * Math.PI / 180, b = a + 12 * Math.PI / 180;
+    ctx.beginPath();
+    ctx.moveTo(centro[0], centro[1]);
+    ctx.lineTo(centro[0] + Math.cos(a) * 2600, centro[1] + Math.sin(a) * 2600);
+    ctx.lineTo(centro[0] + Math.cos(b) * 2600, centro[1] + Math.sin(b) * 2600);
+    ctx.fill();
+  }
+  if (!enfeitado) return;
+  // neve caindo, sempre nos mesmos lugares
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let i = 0; i < 40; i++) {
+    const x = (i * 0.6180339 % 1) * W, y = (i * 0.7548776 % 1) * mesa, r = 9 + (i * 7 % 5) * 2;
+    ctx.beginPath();
+    if (i % 3) ctx.arc(x, y, r * 0.42, 0, 2 * Math.PI);
+    else for (let k = 0; k < 3; k++) {
+      const a = k * Math.PI / 3 + i, dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+      ctx.moveTo(x - dx, y - dy);
+      ctx.lineTo(x + dx, y + dy);
+    }
+    ctx.strokeStyle = "rgba(150,122,66,0.6)";
+    ctx.lineWidth = i % 3 ? 3 : 8;
+    ctx.stroke();
+    ctx.strokeStyle = ctx.fillStyle = "#ffffff";
+    if (i % 3) ctx.fill();
+    else { ctx.lineWidth = 4; ctx.stroke(); }
+  }
+  ctx.restore();
+}
+
+function mesaDaImagem(ctx, W, H, y, cor, textura) {
+  const arco = desce => {
+    ctx.beginPath();
+    ctx.moveTo(-20, y + desce + 24);
+    ctx.quadraticCurveTo(W * 0.48, y + desce - 24, W + 20, y + desce + 20);
+    ctx.lineTo(W + 20, H + 20);
+    ctx.lineTo(-20, H + 20);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.strokeStyle = TINTA;
+  ctx.lineWidth = 8;
+  arco(0);
+  ctx.fillStyle = "#8a5430";
   ctx.fill();
+  ctx.stroke();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#5c3417";
+  ctx.beginPath();
+  for (const [de, ate, desce] of [[90, 330, 17], [520, 700, 9], [810, 1010, 20]]) { ctx.moveTo(de, y + desce + 6); ctx.quadraticCurveTo((de + ate) / 2, y + desce, ate, y + desce + 4); }
+  ctx.stroke();
+  arco(40);
+  ctx.fillStyle = cor;
+  ctx.fill();
+  if (textura) { ctx.fillStyle = textura; ctx.fill(); }
+  ctx.strokeStyle = TINTA;
+  ctx.lineWidth = 8;
   ctx.stroke();
   ctx.restore();
 }
@@ -1383,17 +1538,13 @@ function desenharFotoRedonda(ctx, img, cx, cy, r) {
 // Ficha de cassino vista de cima: listras na borda e a letra (ou a foto) no meio.
 function desenharFichaNaImagem(ctx, cx, cy, r, cor, listra, letra, foto = null) {
   ctx.save();
-  ctx.fillStyle = "rgba(0,0,0,0.28)";
-  ctx.beginPath();
-  ctx.arc(cx, cy + r * 0.12, r, 0, 2 * Math.PI);
-  ctx.fill();
   ctx.fillStyle = cor;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, 2 * Math.PI);
   ctx.fill();
   ctx.fillStyle = listra;
-  for (let k = 0; k < 6; k++) {
-    const a1 = (k * 60 - 97.5) * Math.PI / 180, a2 = a1 + 15 * Math.PI / 180;
+  for (let k = 0; k < 8; k++) {
+    const a1 = (k * 45 - 97.5) * Math.PI / 180, a2 = a1 + 15 * Math.PI / 180;
     ctx.beginPath();
     ctx.arc(cx, cy, r, a1, a2);
     ctx.arc(cx, cy, r * 0.76, a2, a1, true);
@@ -1403,249 +1554,204 @@ function desenharFichaNaImagem(ctx, cx, cy, r, cor, listra, letra, foto = null) 
   ctx.strokeStyle = listra;
   ctx.lineWidth = r * 0.07;
   ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.6, 0, 2 * Math.PI);
+  ctx.arc(cx, cy, r * 0.66, 0, 2 * Math.PI);
   ctx.stroke();
-  ctx.strokeStyle = "rgba(0,0,0,0.3)";
-  ctx.lineWidth = Math.max(2, r * 0.04);
+  ctx.strokeStyle = TINTA;
+  ctx.lineWidth = Math.max(5, r * 0.08);
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, 2 * Math.PI);
   ctx.stroke();
   if (foto) {
-    desenharFotoRedonda(ctx, foto, cx, cy, r * 0.56);
+    desenharFotoRedonda(ctx, foto, cx, cy, r * 0.63);
   } else if (letra) {
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = fonteTitulo(Math.round(r * 0.85));
+    ctx.font = `900 ${Math.round(r * 0.8)}px "Nunito", system-ui, sans-serif`;
     ctx.fillText(letra, cx, cy + r * 0.05);
   }
   ctx.restore();
 }
 
-// Um dado na cor escolhida em Mais, deitado (giro em graus) e com sombra.
-function desenharDadoNaImagem(ctx, cx, cy, t, face, giro = 0) {
-  const d = DADOS[dadosAtuais()];
-  const raio = t * 0.2;
+// Bolinha de cada um nas listas: a inicial (ou a foto), na cor da mesa da pessoa.
+function bolinhaNaImagem(ctx, cx, cy, r, cor, letra, foto) {
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(giro * Math.PI / 180);
-  ctx.fillStyle = "rgba(0,0,0,0.3)";
-  retanguloArredondado(ctx, -t / 2 + 4, -t / 2 + 14, t, t, raio);
+  ctx.fillStyle = cor;
+  ctx.strokeStyle = TINTA;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.fillStyle = d.borda;
-  retanguloArredondado(ctx, -t / 2, -t / 2 + 7, t, t, raio);
-  ctx.fill();
-  const brilho = ctx.createRadialGradient(-t * 0.2, -t * 0.28, 0, -t * 0.2, -t * 0.28, t * 0.9);
-  brilho.addColorStop(0, d.brilho);
-  brilho.addColorStop(0.55, d.cor);
-  brilho.addColorStop(1, d.cor);
-  ctx.fillStyle = brilho;
-  retanguloArredondado(ctx, -t / 2, -t / 2, t, t, raio);
-  ctx.fill();
-  ctx.fillStyle = d.pinta;
-  for (const p of PONTOS_DO_DADO[face]) {
-    ctx.beginPath();
-    ctx.arc(((p % 3) - 1) * t * 0.27, (Math.floor(p / 3) - 1) * t * 0.27, t * 0.085, 0, 2 * Math.PI);
-    ctx.fill();
+  if (foto) {
+    desenharFotoRedonda(ctx, foto, cx, cy, r);
+  } else {
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `900 ${Math.round(r * 1.05)}px "Nunito", system-ui, sans-serif`;
+    ctx.fillText(letra, cx, cy + 2);
   }
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+  ctx.stroke();
   ctx.restore();
 }
 
-// Imagem do pódio (1080 x 1350), no mesmo estilo do cartão de resultado.
+// Imagem do pódio (1080 de largura, 1350 ou mais de altura): a mesma cena do app.
 async function gerarImagemPodio(p, dataIso) {
   await fonteCarregada();
-  // com destaques da partida, a imagem fica mais comprida (um painel embaixo)
-  const destaques = destaquesDaPartida(p.terminaram, false);
-  // (desenha numa tela alta o bastante e no fim corta no tamanho usado)
-  const ALTURA_DESTAQUES = destaques.length ? 150 + destaques.length * 130 : 0;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   const fonte = (peso, tam) => `${peso} ${tam}px "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
-  // nome comprido vai em duas linhas; se é o de quem venceu, o pódio desce, para a ficha não encostar no título
-  const larg = 300, gap = 30, LINHA_DO_NOME = 48;
-  ctx.font = fonte(700, 46);
-  const nomeNoDegrau = new Map(p.terminaram.slice(0, 3).map(j => [j, emDuasLinhas(ctx, j.nome, larg - 10)]));
-  const folga = p.terminaram.slice(0, 3).some(j => j.posicao === 1 && nomeNoDegrau.get(j).length > 1) ? LINHA_DO_NOME : 0;
-  const W = 1080, H = 1350 + folga + ALTURA_DESTAQUES;
-  canvas.width = W;
-  canvas.height = H;
-  const NAVY = MESAS[mesaAtual()].cor, FUNDO = "#f4ecd8", TEXTO = "#3a2a17", SUAVE = "#7a6649", OURO = "#d99a12"; // feltro da mesa escolhida
+  const W = 1080, LADO = 64, feltro = MESAS[mesaAtual()].cor; // feltro da mesa escolhida
   const data = new Date(dataIso).toLocaleDateString("pt-BR");
+  const destaques = destaquesDaPartida(p.terminaram, false);
   const textura = await texturaParaImagem(ctx);
   const todos = [...p.terminaram, ...p.naoTerminaram];
   const fotos = new Map(await Promise.all(todos.map(async j => [j, await carregarFoto(j.eu ? "eu" : j.id)])));
+  const corDe = j => MESAS[mesaDoJogador(j.nome, corDaMesaNoPodio(j))].cor;
 
-  ctx.fillStyle = FUNDO;
-  ctx.fillRect(0, 0, W, H);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
+  // quem venceu, em letra grande: uma linha ou duas, do tamanho que couber
+  let tam = 118;
+  const titulo = semTrofeu(p.titulo);
+  const linhasDoTitulo = () => { ctx.font = fonteTitulo(tam); return emDuasLinhas(ctx, titulo, W - 2 * LADO - 20); };
+  while (tam > 70 && linhasDoTitulo().join(" ") !== titulo) tam -= 6;
+  const letreiro = linhasDoTitulo();
 
-  // faixa do topo: o feltro da mesa, com dois dados
-  pintarFeltro(ctx, 0, 0, W, 230, NAVY, textura);
-  desenharDadoNaImagem(ctx, W / 2 - 210, 94, 74, 6);
-  desenharDadoNaImagem(ctx, W / 2 + 210, 94, 74, 6);
-  enfeitarImagem(ctx, W, 230, W / 2 - 247, 57, 74);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = fonteTitulo(110);
-  ctx.fillText("YAM", W / 2, 100);
-  ctx.font = fonte(500, 40);
-  ctx.fillStyle = "rgba(255,255,255,0.8)";
-  ctx.fillText(data, W / 2, 185);
+  // o pódio: o nome e os pontos vão dentro do degrau (nome comprido, em duas linhas)
+  const larg = 320, ordem = ordemDosDegraus(p.terminaram), LINHA_DO_NOME = 48;
+  ctx.font = fonte(900, 44);
+  const nomes = new Map(p.terminaram.slice(0, 3).map(j => [j, emDuasLinhas(ctx, j.nome, larg - 36)]));
+  const temDuas = [...nomes.values()].some(n => n.length > 1) ? LINHA_DO_NOME : 0;
+  const alturas = { 1: 372 + temDuas, 2: 292 + temDuas, 3: 246 + temDuas };
 
-  // lista de quem ficou do 4º em diante e de quem não terminou
+  // do 4º em diante e quem não terminou
   const linhas = [
     ...p.terminaram.slice(3).map(j => [`${j.posicao}º`, j.nome, `${j.total} pts`, j]),
     ...p.naoTerminaram.map(j => ["–", j.nome, comoParou(j), j])
   ];
-  const cabem = linhas.length > 5 ? 4 : 5;
-  const alturaLista = (Math.min(linhas.length, cabem) + (linhas.length > cabem ? 1 : 0)) * 54;
-  // com lista curta (ou nenhuma), desce título e pódio para não sobrar espaço embaixo
-  // (com destaques não precisa: eles vêm logo depois da lista)
-  const desce = destaques.length ? 0 : Math.round((5 * 54 - alturaLista) / 2);
+  const cabem = linhas.length > 5 ? 4 : 5, LINHA = 68;
+  const alturaLista = (Math.min(linhas.length, cabem) + (linhas.length > cabem ? 1 : 0)) * LINHA;
 
-  // quem venceu
-  ctx.fillStyle = TEXTO;
-  ctx.font = fonteTitulo(68);
-  ctx.fillText(caber(ctx, semTrofeu(p.titulo), W - 100), W / 2, 330 + desce);
+  // destaques da partida: o título pequeno e o texto (que, se não couber, vai em duas linhas)
+  const xFolha = LADO, wFolha = W - 2 * LADO, dentro = xFolha + 40;
+  const textoX = n => dentro + 30 + (n - 1) * 36 + 54;
+  const largura = n => xFolha + wFolha - 36 - textoX(n);
+  ctx.font = fonte(900, 38);
+  const linhasDe = d => {
+    const n = Math.min(d.quem.length, 3);
+    if (ctx.measureText(d.texto).width <= largura(n)) return [d.texto];
+    const [quem, ...resto] = d.texto.split(" · ");
+    return [caber(ctx, quem, largura(n)), caber(ctx, resto.join(" · "), largura(n))];
+  };
+  const blocos = destaques.map(d => ({ d, texto: linhasDe(d) })).map(b => ({ ...b, h: b.texto.length > 1 ? 138 : 98 }));
+  const alturaDestaques = blocos.length ? 96 + blocos.reduce((s, b) => s + b.h, 0) : 0;
+  const alturaFolha = alturaLista + alturaDestaques ? 36 + alturaLista + alturaDestaques + (alturaLista && alturaDestaques ? 12 : 0) + 20 : 0;
 
-  const alturas = { 1: 360, 2: 260, 3: 190 };
-  const LISTRAS = { 1: "#f2b53a", 2: "#dfe4ea", 3: "#cf8a4c" }; // ouro, prata e bronze na borda da ficha
-  const ordem = ordemDosDegraus(p.terminaram);
-  const largTotal = ordem.length * larg + (ordem.length - 1) * gap;
-  const x0 = (W - largTotal) / 2, base = 1010 + desce + folga;
-  ordem.forEach((i, coluna) => {
-    const j = p.terminaram[i];
-    const h = alturas[Math.min(j.posicao, 3)];
-    const x = x0 + coluna * (larg + gap), topo = base - h;
-    pintarFeltro(ctx, x, topo, larg, h + 20, j.posicao === 1 ? OURO : NAVY, j.posicao === 1 ? null : textura, 22);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = fonteTitulo(88);
-    ctx.fillText(`${j.posicao}º`, x + larg / 2, topo + 75);
-    const nome = nomeNoDegrau.get(j), sobe = (nome.length - 1) * LINHA_DO_NOME;
-    if (LISTRAS[j.posicao]) {
-      const cor = MESAS[mesaDoJogador(j.nome, corDaMesaNoPodio(j))].cor;
-      desenharFichaNaImagem(ctx, x + larg / 2, topo - 190 - sobe, j.posicao === 1 ? 62 : 50, cor, LISTRAS[j.posicao], inicialDe(j.nome), fotos.get(j));
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
+  // de cima para baixo: letreiro, pódio, folha. O que sobrar de altura vira parede
+  const topoDoPodio = 250 + (letreiro.length - 1) * tam * 1.08 + 392;
+  let base = topoDoPodio + alturas[1];
+  const total = base + 90 + (alturaFolha ? alturaFolha + 70 : 90), H = Math.max(1350, Math.round(total));
+  base += H - total;
+  canvas.width = W;
+  canvas.height = H;
+
+  cenaDaImagem(ctx, W, H, base, [W / 2, base - alturas[1] - 60]);
+  ctx.textBaseline = "alphabetic";
+  marcaNaImagem(ctx, LADO, 126, 92, feltro);
+  ctx.textAlign = "right";
+  ctx.fillStyle = TINTA;
+  ctx.font = fonte(900, 40);
+  ctx.fillText(data, W - LADO, 112);
+  ctx.textAlign = "left";
+  letreiro.forEach((texto, k) => letraDesenhada(ctx, texto, LADO, 262 + k * tam * 1.08, tam, PAPEL));
+
+  // os degraus, com quem subiu em cima deles
+  const x0 = (W - ordem.length * larg) / 2;
+  const LISTRAS = { 1: OURO, 2: "#dfe4ea", 3: "#cf8a4c" }; // ouro, prata e bronze na borda da ficha
+  for (const [coluna, i] of ordem.entries()) {
+    const j = p.terminaram[i], n = Math.min(j.posicao, 3), h = alturas[n];
+    const x = x0 + coluna * larg, topo = base - h, meio = x + larg / 2, d = n === 1 ? 184 : 156;
+    pecaDesenhada(ctx, x, topo, larg, h + 60, n === 1 ? OURO : feltro, { raio: 8, chao: 0, dentro: n === 1 || !textura ? null : () => { ctx.fillStyle = textura; ctx.fillRect(x, topo, larg, h + 60); } });
+    neveEmCima(ctx, x, topo, larg);
+    // a ficha: braços e pernas atrás, a coroa (ou o gorro) na frente
+    const cy = topo - d * 0.86, lado = d * 2.3232, fx = meio - d * 1.1616, fy = cy - d * 1.2121;
+    const membros = await figuraDaPagina(`<use href="#ficha-be${n}"/><use href="#ficha-bd${n}"/><use href="#ficha-pernas"/>`, "0 0 460 460", lado, lado);
+    if (membros) ctx.drawImage(membros, fx, fy, lado, lado);
+    desenharFichaNaImagem(ctx, meio, cy, d / 2, corDe(j), LISTRAS[n], inicialDe(j.nome), fotos.get(j));
+    if (n === 1) {
+      const enfeite = enfeitado ? await figuraDaPagina('<use href="#i-gorro" width="473" height="382"/>', "0 0 473 382", d * 0.74, d * 0.6) : await figuraDaPagina('<use href="#ficha-coroa"/>', "0 0 460 460", lado, lado);
+      if (enfeite && enfeitado) ctx.drawImage(enfeite, meio - d * 0.36, cy - d * 0.84, d * 0.74, d * 0.6);
+      else if (enfeite) ctx.drawImage(enfeite, fx, fy, lado, lado);
     }
-    ctx.fillStyle = TEXTO;
-    ctx.font = fonte(700, 46);
-    nome.forEach((texto, k) => ctx.fillText(texto, x + larg / 2, topo - 100 - sobe + k * LINHA_DO_NOME));
-    ctx.fillStyle = SUAVE;
-    ctx.font = fonte(500, 40);
-    ctx.fillText(`${j.total} pts`, x + larg / 2, topo - 45);
-  });
-  // chão do pódio
-  ctx.fillStyle = FUNDO;
-  ctx.fillRect(0, base, W, H - base);
-  ctx.fillStyle = "#d9c79d";
-  if (ordem.length) ctx.fillRect(x0 - 20, base, largTotal + 40, 6);
-
-  // do 4º em diante e quem não terminou
-  linhas.slice(0, cabem).forEach(([pos, nome, pts, j], k) => {
-    const y = base + 55 + k * 54;
-    ctx.textAlign = "left";
-    ctx.fillStyle = SUAVE;
-    ctx.font = fonte(700, 38);
-    ctx.fillText(pos, 140, y);
-    // bolinha com a inicial, na cor da mesa da pessoa
-    ctx.fillStyle = MESAS[mesaDoJogador(nome, corDaMesaNoPodio(j))].cor;
-    ctx.beginPath();
-    ctx.arc(232, y, 21, 0, 2 * Math.PI);
-    ctx.fill();
-    if (fotos.get(j)) {
-      desenharFotoRedonda(ctx, fotos.get(j), 232, y, 21);
-    } else {
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "center";
-      ctx.font = fonteTitulo(24);
-      ctx.fillText(inicialDe(nome), 232, y + 1);
-    }
-    ctx.textAlign = "left";
-    ctx.fillStyle = TEXTO;
-    ctx.font = fonte(600, 38);
-    ctx.fillText(caber(ctx, nome, 500), 270, y);
-    ctx.textAlign = "right";
-    const terminou = pos !== "–";
-    ctx.fillStyle = terminou ? TEXTO : SUAVE;
-    ctx.font = fonte(terminou ? 700 : 500, 38);
-    ctx.fillText(pts, W - 140, y);
-  });
-  if (linhas.length > cabem) {
     ctx.textAlign = "center";
-    ctx.fillStyle = SUAVE;
-    ctx.font = fonte(500, 36);
-    ctx.fillText(`e mais ${linhas.length - cabem}`, W / 2, base + 55 + cabem * 54);
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = n === 1 ? TINTA : PAPEL;
+    ctx.font = fonteTitulo(84);
+    ctx.fillText(`${j.posicao}º`, meio, topo + 104);
+    ctx.font = fonte(900, 44);
+    nomes.get(j).forEach((texto, k) => ctx.fillText(texto, meio, topo + 166 + k * LINHA_DO_NOME));
+    ctx.font = fonteTitulo(44);
+    ctx.fillText(`${j.total} pts`, meio, topo + 222 + (nomes.get(j).length - 1) * LINHA_DO_NOME);
   }
+  mesaDaImagem(ctx, W, H, base, feltro, textura);
 
-  // destaques da partida: num painel embaixo, com a bolinha (foto ou inicial) de quem fez
-  if (!destaques.length) return new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-  {
-    const x = 80, w = W - 160;
-    const y = base + 55 + (Math.min(linhas.length, cabem) + (linhas.length > cabem ? 1 : 0)) * 54 + (linhas.length ? 20 : -10);
-    // cada destaque: o título pequeno e o texto (que, se não couber, vai em duas linhas)
-    const textoX = n => x + 64 + (n - 1) * 34 + 50;
-    const largura = n => x + w - 36 - textoX(n);
-    ctx.font = fonte(800, 38);
-    const linhasDe = d => {
-      const n = Math.min(d.quem.length, 3);
-      if (ctx.measureText(d.texto).width <= largura(n)) return [d.texto];
-      const [nomes, ...resto] = d.texto.split(" · ");
-      return [caber(ctx, nomes, largura(n)), caber(ctx, resto.join(" · "), largura(n))];
-    };
-    const blocos = destaques.map(d => ({ d, linhas: linhasDe(d) }));
-    const alturas = blocos.map(b => (b.linhas.length > 1 ? 130 : 92));
-    const h = 110 + alturas.reduce((a, b) => a + b, 0);
-    ctx.fillStyle = "#ebdcb8";
-    retanguloArredondado(ctx, x, y, w, h, 32);
-    ctx.fill();
-    ctx.textAlign = "center";
-    ctx.fillStyle = TEXTO;
-    ctx.font = fonteTitulo(50);
-    ctx.fillText("Destaques da partida", W / 2, y + 62);
-    let topo = y + 110;
-    blocos.forEach(({ d, linhas: texto }, k) => {
-      const yy = topo + alturas[k] / 2 - 4;
-      topo += alturas[k];
-      const quem = d.quem.slice(0, 3);
-      quem.forEach((j, i) => {
-        const cx = x + 64 + i * 34;
-        ctx.fillStyle = "#ebdcb8"; // anel para separar as bolinhas empatadas
-        ctx.beginPath();
-        ctx.arc(cx, yy, 33, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.fillStyle = MESAS[mesaDoJogador(j.nome, corDaMesaNoPodio(j))].cor;
-        ctx.beginPath();
-        ctx.arc(cx, yy, 29, 0, 2 * Math.PI);
-        ctx.fill();
-        if (fotos.get(j)) {
-          desenharFotoRedonda(ctx, fotos.get(j), cx, yy, 29);
-        } else {
-          ctx.fillStyle = "#ffffff";
-          ctx.textAlign = "center";
-          ctx.font = fonteTitulo(32);
-          ctx.fillText(inicialDe(j.nome), cx, yy + 1);
-        }
-      });
-      const tx = textoX(quem.length);
-      const sobe = (texto.length - 1) * 21;
+  if (alturaFolha) {
+    const yFolha = base + 90;
+    pecaDesenhada(ctx, xFolha, yFolha, wFolha, alturaFolha, PAPEL);
+    const separar = y => { ctx.fillStyle = LINHA_DO_PAPEL; ctx.fillRect(dentro, y, wFolha - 80, 4); };
+    ctx.textBaseline = "middle";
+    let y = yFolha + 20;
+    linhas.slice(0, cabem).forEach(([pos, nome, pts, j], k) => {
+      if (k) separar(y - 2);
+      const meio = y + LINHA / 2 + 2, terminou = pos !== "–";
       ctx.textAlign = "left";
-      ctx.fillStyle = SUAVE;
-      ctx.font = fonte(700, 30);
-      ctx.fillText(d.titulo, tx, yy - 20 - sobe);
-      ctx.fillStyle = TEXTO;
-      ctx.font = fonte(800, 38);
-      texto.forEach((t, i) => ctx.fillText(caber(ctx, t, largura(quem.length)), tx, yy + 20 - sobe + i * 42));
+      ctx.fillStyle = TINTA;
+      ctx.font = fonteTitulo(38);
+      ctx.fillText(pos, dentro, meio);
+      bolinhaNaImagem(ctx, dentro + 104, meio, 24, corDe(j), inicialDe(nome), fotos.get(j));
+      ctx.textAlign = "right";
+      ctx.fillStyle = terminou ? TINTA : LAPIS;
+      ctx.font = terminou ? fonteTitulo(38) : fonte(700, 36);
+      const wPontos = ctx.measureText(pts).width;
+      ctx.fillText(pts, xFolha + wFolha - 40, meio);
+      ctx.textAlign = "left";
+      ctx.fillStyle = TINTA;
+      ctx.font = fonte(700, 40);
+      ctx.fillText(caber(ctx, nome, wFolha - 80 - 148 - wPontos - 20), dentro + 148, meio);
+      y += LINHA;
     });
-    // corta a imagem logo abaixo do painel
-    const final = document.createElement("canvas");
-    final.width = W;
-    final.height = Math.max(1350 + folga, y + h + 60);
-    final.getContext("2d").drawImage(canvas, 0, 0);
-    return new Promise(resolve => final.toBlob(resolve, "image/png"));
+    if (linhas.length > cabem) {
+      separar(y - 2);
+      ctx.textAlign = "left";
+      ctx.fillStyle = LAPIS;
+      ctx.font = fonte(700, 38);
+      ctx.fillText(`e mais ${linhas.length - cabem}`, dentro, y + LINHA / 2 + 2);
+      y += LINHA;
+    }
+    if (blocos.length) {
+      if (linhas.length) { separar(y); y += 12; }
+      ctx.textAlign = "left";
+      ctx.fillStyle = TINTA;
+      ctx.font = fonteTitulo(48);
+      ctx.fillText("Destaques da partida", dentro, y + 56);
+      y += 96;
+      blocos.forEach(({ d, texto, h }, k) => {
+        if (k) separar(y - 2);
+        const meio = y + h / 2, quem = d.quem.slice(0, 3), tx = textoX(quem.length), sobe = (texto.length - 1) * 21;
+        quem.forEach((j, i) => bolinhaNaImagem(ctx, dentro + 30 + i * 36, meio, 28, corDe(j), inicialDe(j.nome), fotos.get(j)));
+        ctx.textAlign = "left";
+        ctx.fillStyle = LAPIS;
+        ctx.font = fonte(700, 32);
+        ctx.fillText(d.titulo, tx, meio - 20 - sobe);
+        ctx.fillStyle = TINTA;
+        ctx.font = fonte(900, 38);
+        texto.forEach((t, i) => ctx.fillText(caber(ctx, t, largura(quem.length)), tx, meio + 22 - sobe + i * 42));
+        y += h;
+      });
+    }
   }
+  return new Promise(resolve => canvas.toBlob(resolve, "image/png"));
 }
 
 // Terminou numa sala: guarda na partida com quantos jogadores (o ranking geral só
@@ -1844,16 +1950,6 @@ function mostrarFimDeJogo(recordeAnterior, desafio = null) {
 let ultimoResultado = null;
 const ENDERECO_APP = new URL(".", location.href).href;
 
-function retanguloArredondado(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
 // Desenha o cartão do resultado (1080 x 1350, bom para WhatsApp) e devolve um PNG.
 // pelaMetade: a partida ainda não acabou, e a imagem diz isso (não parece o resultado final).
 async function gerarImagemResultado(valores, total, dataIso, selo, nome = "", pelaMetade = false) {
@@ -1863,76 +1959,92 @@ async function gerarImagemResultado(valores, total, dataIso, selo, nome = "", pe
   const yams = [0, 1, 2, 3].filter(col => Number(valores[`15-${col}`]) > 0).length;
   const data = new Date(dataIso).toLocaleDateString("pt-BR");
 
-  const W = 1080, H = 1350;
+  const W = 1080, H = 1350, LADO = 64, MESA = 960;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
   const fonte = (peso, tam) => `${peso} ${tam}px "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
-  const NAVY = MESAS[mesaAtual()].cor, FUNDO = "#f4ecd8", TEXTO = "#3a2a17", SUAVE = "#7a6649", AMBAR = "#f2b53a"; // feltro da mesa escolhida
+  const feltro = MESAS[mesaAtual()].cor; // feltro da mesa escolhida
   const textura = await texturaParaImagem(ctx);
+  const personagem = document.querySelector("#personagem svg");
+  const figura = personagem && await figuraDaPagina(personagem.innerHTML, "0 0 900 1060", 540, 636, !pelaMetade);
 
-  ctx.fillStyle = FUNDO;
-  ctx.fillRect(0, 0, W, H);
-
-  // faixa do topo: o feltro da mesa, dois dados deitados e o nome
-  pintarFeltro(ctx, 0, 0, W, 330, NAVY, textura);
-  desenharDadoNaImagem(ctx, W / 2 - 250, 145, 104, 5);
-  desenharDadoNaImagem(ctx, W / 2 - 128, 145, 104, 6);
-  enfeitarImagem(ctx, W, 330, W / 2 - 302, 93, 104);
-  ctx.fillStyle = "#ffffff";
-  ctx.textBaseline = "middle";
+  cenaDaImagem(ctx, W, H, MESA, [760, 640]);
+  mesaDaImagem(ctx, W, H, MESA, feltro, textura);
   ctx.textAlign = "left";
-  ctx.font = fonteTitulo(130);
-  ctx.fillText("YAM", W / 2 - 40, 150);
-  ctx.textAlign = "center";
-  ctx.font = fonte(500, 40);
-  ctx.fillStyle = "rgba(255,255,255,0.8)";
-  ctx.fillText(nome ? `${nome}  ·  ${data}` : data, W / 2, 275);
+  ctx.textBaseline = "alphabetic";
+  marcaNaImagem(ctx, LADO, 178, 150, feltro);
+  ctx.textAlign = "right";
+  ctx.fillStyle = TINTA;
+  ctx.font = fonte(900, 42);
+  if (nome) ctx.fillText(caber(ctx, nome, 560), W - LADO, 112);
+  ctx.font = fonte(700, 42);
+  ctx.fillText(data, W - LADO, nome ? 166 : 140);
 
-  // total
-  ctx.fillStyle = selo ? "#b37a00" : NAVY;
-  ctx.font = fonteTitulo(250);
-  ctx.fillText(String(total), W / 2, 540);
-  ctx.fillStyle = SUAVE;
-  ctx.font = fonte(500, 52);
-  ctx.fillText(pelaMetade ? "pontos até agora" : "pontos", W / 2, 680);
+  // o total manda na imagem
+  ctx.textAlign = "left";
+  let tam = 330;
+  ctx.font = fonteTitulo(tam);
+  while (tam > 200 && ctx.measureText(String(total)).width > 760) ctx.font = fonteTitulo(tam -= 10);
+  letraDesenhada(ctx, String(total), LADO, 520, tam, OURO);
+  if (figura) ctx.drawImage(figura, W - 556, 420, 540, 636);
+  ctx.fillStyle = TINTA;
+  ctx.font = fonteTitulo(pelaMetade ? 56 : 76);
+  ctx.fillText("pontos", LADO, 652);
+  if (pelaMetade) ctx.fillText("até agora", LADO, 714);
 
-  // selo de recorde (ou de partida que ainda não acabou)
-  if (pelaMetade) selo = `Ainda jogando  ·  ${casasMarcadas(valores)} de ${LINHAS_JOGO.length * 4} casas`;
-  if (selo) {
-    ctx.font = fonte(700, 46);
-    const largura = ctx.measureText(selo).width + 80;
-    ctx.fillStyle = pelaMetade ? "#ebdcb8" : AMBAR;
-    retanguloArredondado(ctx, (W - largura) / 2, 735, largura, 84, 42);
-    ctx.fill();
-    ctx.fillStyle = TEXTO;
-    ctx.fillText(selo, W / 2, 779);
+  // selo de recorde (ou de partida que ainda não acabou): marca-texto dourado ou papel
+  const frases = pelaMetade ? ["Ainda jogando", `${casasMarcadas(valores)} de ${LINHAS_JOGO.length * 4} casas`] : selo ? [selo] : [];
+  if (frases.length) {
+    ctx.font = fonteTitulo(46);
+    const largura = Math.max(...frases.map(f => ctx.measureText(f).width)) + 60, y = pelaMetade ? 756 : 700;
+    pecaDesenhada(ctx, LADO, y, largura, 32 + frases.length * 60, pelaMetade ? PAPEL : OURO, { raio: 18 });
+    ctx.fillStyle = TINTA;
+    frases.forEach((f, k) => ctx.fillText(f, LADO + 30, y + 62 + k * 58));
   }
 
-  // total de cada coluna
-  const rotulos = ["↓", "↑", "D", "S"];
-  const caixa = 210, gap = 30, x0 = (W - (4 * caixa + 3 * gap)) / 2, y0 = 880;
-  rotulos.forEach((rotulo, col) => {
-    const x = x0 + col * (caixa + gap);
-    ctx.fillStyle = "#fffaf0";
-    retanguloArredondado(ctx, x, y0, caixa, 210, 28);
-    ctx.fill();
-    ctx.strokeStyle = "#e3d4b0";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = SUAVE;
-    ctx.font = fonte(700, 52);
-    ctx.fillText(rotulo, x + caixa / 2, y0 + 60);
-    ctx.fillStyle = NAVY;
-    ctx.font = fonte(800, 78);
-    ctx.fillText(String(calculados[`17-${col}`]), x + caixa / 2, y0 + 145);
+  // total de cada coluna: um pedaço da folha, com o cabeçalho de feltro
+  const x0 = LADO, y0 = 1062, w = W - 2 * LADO, h = 178, coluna = w / 4;
+  pecaDesenhada(ctx, x0, y0, w, h, PAPEL, { dentro: () => {
+    ctx.fillStyle = feltro;
+    ctx.fillRect(x0 - 10, y0 - 10, w + 20, 76);
+    ctx.fillStyle = TINTA;
+    ctx.fillRect(x0 - 10, y0 + 62, w + 20, 7);
+    ctx.fillStyle = LINHA_DO_PAPEL;
+    for (let k = 1; k < 4; k++) ctx.fillRect(x0 + k * coluna - 2, y0 + 69, 4, h);
+  } });
+  ctx.textAlign = "center";
+  ["↓", "↑", "D", "S"].forEach((rotulo, col) => {
+    const meio = x0 + (col + 0.5) * coluna;
+    ctx.fillStyle = PAPEL;
+    if (col > 1) {
+      ctx.font = fonteTitulo(44);
+      ctx.fillText(rotulo, meio, y0 + 50);
+    } else { // (a fonte dos títulos não tem as setas: são desenhadas, como na tabela)
+      const s = col ? -1 : 1;
+      ctx.save();
+      ctx.translate(meio, y0 + 34);
+      ctx.scale(2, 2 * s);
+      ctx.beginPath();
+      ctx.moveTo(0, -8); ctx.lineTo(0, 7); ctx.moveTo(-6.5, 1); ctx.lineTo(0, 7.5); ctx.lineTo(6.5, 1);
+      ctx.strokeStyle = PAPEL;
+      ctx.lineWidth = 3.6;
+      ctx.lineCap = ctx.lineJoin = "round";
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = TINTA;
+    ctx.font = fonteTitulo(68);
+    ctx.fillText(String(calculados[`17-${col}`]), meio, y0 + 146);
   });
+  neveEmCima(ctx, x0, y0 - 12, w, 0.4);
 
   // resumo
-  ctx.fillStyle = TEXTO;
-  ctx.font = fonte(600, 46);
-  ctx.fillText(`Bônus em ${bonus} de 4 colunas  ·  ${yams} YAM${yams === 1 ? "" : "s"}`, W / 2, 1200);
+  ctx.textAlign = "left";
+  ctx.fillStyle = PAPEL;
+  ctx.font = fonte(900, 42);
+  ctx.fillText(`Bônus em ${bonus} de 4 colunas  ·  ${yams} YAM${yams === 1 ? "" : "s"}`, LADO + 4, 1310);
 
   return new Promise(resolve => canvas.toBlob(resolve, "image/png"));
 }
@@ -2150,7 +2262,7 @@ async function fonteCarregada() {
   try {
     await Promise.race([
       Promise.all([document.fonts.load("800 64px Nunito"), document.fonts.load("400 40px Nunito"),
-        document.fonts.load("600 64px Fredoka")]),
+        document.fonts.load('400 64px "Titan One"'), document.fonts.load("900 40px Nunito")]),
       new Promise(r => setTimeout(r, 1500))
     ]);
   } catch {}
@@ -2265,6 +2377,7 @@ function festa(titulo, texto, carimbo = null, casas = [], som = "festa") {
   vibrar([40, 60, 40, 60, 80]);
   tocar(som);
   if (carimbo) mostrarCarimbo(...carimbo);
+  reagirNaPartida("rindo");
   for (const key of casas) {
     const td = body.querySelector(`[data-key="${key}"]`);
     if (!td) continue;
@@ -2292,7 +2405,7 @@ function chamarSuaVez(titulo = "Sua vez!", texto = "Toque nos dados para jogar")
 function mostrarCarimbo(grande, pequeno) {
   document.querySelectorAll(".carimbo").forEach(c => c.remove());
   const c = document.createElement("div");
-  c.className = "carimbo";
+  c.className = grande.length <= 4 ? "carimbo curto" : "carimbo"; // ("YAM!" cabe maior)
   c.setAttribute("aria-hidden", "true"); // o aviso de baixo já fala o mesmo
   const forte = document.createElement("strong");
   forte.textContent = grande;
@@ -2462,11 +2575,12 @@ function mostrarTela(id) {
   if (id !== "tela-jogo") sairDoModoMarcar();
   if (id === "tela-inicio" || id === "tela-jogo") telaPrincipal = id;
   if (id === "tela-inicio") atualizarInicio();
+  document.body.dataset.tela = id; // (o fundo: a parede no início, o feltro nas outras)
   const antes = telas.find(t => !document.getElementById(t).hidden);
   telas.forEach(t => {
     const el = document.getElementById(t);
     el.hidden = t !== id;
-    if (t !== id) el.classList.remove("entra-da-direita", "entra-da-esquerda"); // saiu no meio: não guarda o deslize
+    if (t !== id) el.classList.remove("entra", "entra-da-direita", "entra-da-esquerda"); // saiu no meio: não guarda o deslize
   });
   const nova = document.getElementById(id);
   if (antes && antes !== id) {
@@ -2500,7 +2614,7 @@ function mostrarQuantasPartidas(id, quantas) {
 function atualizarInicio() {
   conferirTabelaExpirada();
   const nome = nomeJogador;
-  document.getElementById("inicio-ola").textContent = saudacaoDoInicio(nome);
+  cumprimentar(nome);
 
   // partida em andamento: continuar; senão, nova
   const casas = LINHAS_JOGO.reduce((n, l) => n + [0, 1, 2, 3].filter(c => preenchida(l, c)).length, 0);
@@ -2518,7 +2632,7 @@ function atualizarInicio() {
   document.getElementById("inicio-sala-titulo").textContent = naSala ? `Voltar para a sala ${codigo || ""}`.trim() : "Jogar em sala";
   document.getElementById("inicio-sala-sub").textContent = naSala
     ? "A partida em sala continua de onde parou"
-    : "Cada um no seu aparelho, com pódio no final";
+    : "Cada um no seu aparelho";
 
   // partida em sala que ficou pela metade
   // (a tabela de agora, se ela é de uma sala de que você saiu; senão, uma do histórico)
@@ -2959,10 +3073,11 @@ function elemento(tag, classe, texto) {
   return el;
 }
 
-// Tela vazia (Histórico, Estatísticas): dado apagado, título, texto e um atalho para jogar.
+// Tela vazia (Histórico, Estatísticas): o personagem dormindo, título, texto e um atalho para jogar.
 function estadoVazio(titulo, texto) {
   const caixa = elemento("div", "estado-vazio");
   caixa.innerHTML = document.querySelector(".logo-dado").outerHTML;
+  mudarCara(caixa, "dorme");
   caixa.appendChild(elemento("h3", "", titulo));
   caixa.appendChild(elemento("p", "", texto));
   const botao = elemento("button", "principal", "Começar a jogar");
@@ -3037,12 +3152,16 @@ function abrirEstatisticas() {
   }
   area.appendChild(evolucao);
 
+  // o resto vai numa folha só, com as partes separadas por linhas
+  const folha = elemento("div", "folha");
+  area.appendChild(folha);
+
   // média por coluna
   const porColuna = bloco("Média por coluna");
   const mediasCol = [0, 1, 2, 3].map(col =>
     Math.round(completas.reduce((s, p) => s + calcularTotais(p.valores).calculados[`17-${col}`], 0) / completas.length));
   porColuna.appendChild(barras(["↓ Descida", "↑ Subida", "D Desordem", "S Seco"], mediasCol));
-  area.appendChild(porColuna);
+  folha.appendChild(porColuna);
 
   // destaques
   const destaques = bloco("Destaques");
@@ -3090,13 +3209,13 @@ function abrirEstatisticas() {
     lista.appendChild(li);
   });
   destaques.appendChild(lista);
-  area.appendChild(destaques);
+  folha.appendChild(destaques);
 
-  area.appendChild(blocoPorCasa(completas));
-  area.appendChild(blocoConquistas(historico));
+  folha.appendChild(blocoPorCasa(completas));
+  folha.appendChild(blocoConquistas(historico));
 
   const contra = blocoConfrontos(historico);
-  if (contra) area.appendChild(contra);
+  if (contra) folha.appendChild(contra);
 
   mostrarTela("tela-estatisticas");
 }
@@ -3255,9 +3374,11 @@ function graficoEvolucao(partidas) {
   ficha.setAttribute("transform", `translate(${x(iRecorde)} ${y(recorde)})`);
   ficha.innerHTML = '<circle r="9" class="ficha-corpo"/><circle r="7.5" class="ficha-listras"/><circle r="4.5" class="ficha-anel"/>';
   svg.appendChild(ficha);
+  // o nome fica em cima da ficha; perto da beirada, encosta nela por dentro (senão sai cortado)
+  const xRecorde = x(iRecorde), lado = xRecorde > W - 54 ? "end" : xRecorde < M.esq + 50 ? "start" : "middle";
   const rotulo = novo("text", {
-    x: Math.min(Math.max(x(iRecorde), M.esq + 30), W - M.dir - 30), y: y(recorde) - 13,
-    class: "rotulo-recorde", "text-anchor": "middle"
+    x: lado === "end" ? W - 3 : lado === "start" ? M.esq + 3 : xRecorde, y: y(recorde) - 13,
+    class: "rotulo-recorde", "text-anchor": lado
   });
   rotulo.textContent = `Recorde ${recorde}`;
 
@@ -3786,8 +3907,18 @@ function temaAtual() {
 function atualizarBotaoTema() {
   const escuro = temaAtual() === "dark";
   document.getElementById("botao-tema").setAttribute("aria-checked", escuro);
+  pintarBarra();
+}
+
+// A barra do celular tem a cor do topo da tela: a parede no início e nas telas
+// cheias (boas-vindas, espera, fim e pódio), o feltro da mesa nas outras.
+function pintarBarra() {
+  const naParede = document.body.dataset.tela === "tela-inicio"
+    || [...document.querySelectorAll(".fim-de-jogo, .boas-vindas")].some(el => !el.hidden);
+  const feltro = !naParede && typeof getComputedStyle === "function"
+    && getComputedStyle(document.documentElement).getPropertyValue("--destaque").trim();
   document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
-    meta.content = escuro ? "#121413" : "#f4ecd8";
+    meta.content = feltro || (temaAtual() === "dark" ? "#1d1813" : "#f4ecd8");
   });
 }
 
@@ -3933,6 +4064,7 @@ function texturaDaNuvem(ligada, nome, mesa) {
 function mostrarMesa(nome) {
   if (nome === "verde") delete document.documentElement.dataset.mesa;
   else document.documentElement.dataset.mesa = nome;
+  pintarBarra();
   desenharEscolhaMesa();
   desenharEscolhaTextura(); // as amostras de textura ficam na cor nova
   desenharMinhaFoto(); // a bolinha da foto (em Mais) fica na cor nova na hora
@@ -5335,6 +5467,7 @@ function desenharDados(rolando = []) {
     } else botao.textContent = "Fim da vez";
   }
   botao.disabled = mesa.jogada >= 3 || rolandoDados || mesa.segurados.every(Boolean);
+  reagirNosDados(rolando.length > 0);
 
   // Marcar: depois de rolar (se a jogada não cabe em lugar nenhum, vira
   // "— Riscar"); vira o botão principal quando não dá mais para rolar (3ª jogada)
@@ -5374,6 +5507,45 @@ function ajustarBotoesDosDados() {
   const vaza = () => [...fileira.children].some(b => !b.hidden && b.scrollWidth > b.clientWidth + 1);
   if (vaza()) fileira.classList.add("apertada");
   if (vaza()) fileira.classList.add("mais-apertada");
+  subirAFolha();
+}
+
+// Com a bandeja aberta, a folha sobe o quanto precisar (o CSS só usa isto no celular)
+// para a última casa jogável, a do YAM, não ficar atrás dela.
+function subirAFolha() {
+  const tela = document.getElementById("tela-jogo"), caixa = document.querySelector("#janela-dados .caixa-dados");
+  const folha = tela.querySelector(".tabela"), linha = body.children[15];
+  if (!caixa || !caixa.offsetHeight || !folha || !linha) return;
+  const cabe = folha.scrollHeight <= folha.clientHeight + 1; // (a que rola, a pessoa rola)
+  const fimDaCasa = tela.offsetTop + folha.offsetTop + linha.offsetTop + linha.offsetHeight;
+  const sobe = cabe ? Math.max(0, Math.min(folha.offsetTop, fimDaCasa - caixa.offsetTop + 10)) : 0;
+  tela.style.setProperty("--sobe", `${Math.round(sobe)}px`);
+}
+
+// A cara do personagem num lugar da tela: feliz, rindo, bravo, triste, susto ou dorme.
+function mudarCara(caixa, cara) {
+  const desenho = caixa && caixa.querySelector("use");
+  if (desenho && desenho.getAttribute("href") !== `#cara-${cara}`) desenho.setAttribute("href", `#cara-${cara}`);
+}
+
+// O recado do Ranking e de Amigos sai da boca do personagem: esperando, dormindo
+// (ainda não tem nada) ou triste (deu erro).
+function falar(onde, texto) {
+  document.getElementById(`${onde}-status`).textContent = texto;
+  mudarCara(document.getElementById(`${onde}-cara`),
+    /^Carregando/.test(texto) ? "feliz" : /internet|servidor|Não deu|de novo/.test(texto) ? "triste" : "dorme");
+}
+
+// Na bandeja, ele torce enquanto os dados rolam, ri no YAM e fica triste quando
+// não sobrou onde marcar.
+function reagirNosDados(rolando) {
+  const caixa = document.getElementById("espia-dados");
+  if (!caixa) return;
+  const yam = mesa.jogada > 0 && mesa.valores.every(v => v === mesa.valores[0]);
+  const semLugar = mesa.jogada >= 3 && !Object.keys(casasParaMarcar(mesa.valores)).length;
+  const cara = rolando ? "susto" : yam ? "rindo" : semLugar ? "triste" : "feliz";
+  mudarCara(caixa, cara);
+  if (yam && !rolando) reanimar(caixa, "pulando");
 }
 
 // ---------- sem zoom no toque duplo ----------
@@ -6712,7 +6884,6 @@ async function abrirRanking(de = "tela-mais") {
   voltarDoRankingPara = de;
   const lista = document.getElementById("lista-ranking");
   const meu = document.getElementById("ranking-meu");
-  const status = document.getElementById("ranking-status");
   const podio = document.getElementById("ranking-podio");
   lista.innerHTML = "";
   podio.replaceChildren();
@@ -6722,15 +6893,15 @@ async function abrirRanking(de = "tela-mais") {
   document.getElementById("ranking-sem-amigos").hidden = true;
   rankingCarregado = null;
   mostrarPeriodoRanking();
-  status.textContent = "Carregando o ranking…";
+  falar("ranking", "Carregando o ranking…");
   mostrarTela("tela-ranking");
-  if (!window.familia) { status.textContent = "O ranking precisa de internet. Confira a conexão e tente de novo."; return; }
+  if (!window.familia) { falar("ranking", "O ranking precisa de internet. Confira a conexão e tente de novo."); return; }
 
   let carregado;
   try {
     carregado = await familia.lerRanking();
   } catch {
-    status.textContent = "Não deu para carregar o ranking. Confira a internet e tente de novo.";
+    falar("ranking", "Não deu para carregar o ranking. Confira a internet e tente de novo.");
     return;
   }
   if (document.getElementById("tela-ranking").hidden) return; // saiu enquanto carregava
@@ -6741,7 +6912,6 @@ async function abrirRanking(de = "tela-mais") {
 function desenharRanking() {
   const lista = document.getElementById("lista-ranking");
   const meu = document.getElementById("ranking-meu");
-  const status = document.getElementById("ranking-status");
   const podio = document.getElementById("ranking-podio");
   lista.innerHTML = "";
   podio.replaceChildren();
@@ -6767,7 +6937,7 @@ function desenharRanking() {
   const semAmigos = soAmigos && !rankingCarregado.amigos;
   document.getElementById("ranking-sem-amigos").hidden = !semAmigos || !u;
   const quem = soAmigos ? " entre você e seus amigos" : "";
-  status.textContent = semAmigos && u
+  falar("ranking", semAmigos && u
     ? "Adicione amigos para ver o ranking com eles. Só você e os seus amigos aparecem aqui."
     : !todos.length && !tenho
     ? (doMes ? `Ninguém${quem} terminou uma partida em sala ou um desafio em ${nomeDoMes(mes)} ainda. Seja o primeiro!`
@@ -6776,7 +6946,7 @@ function desenharRanking() {
     : !u ? "Para entrar no ranking, coloque seu nome em Mais e termine uma partida em sala ou um desafio."
     : tenho ? "Sua pontuação entra no ranking assim que a internet ajudar."
     : doMes ? `Termine uma partida em sala (com mais alguém) ou um desafio em ${nomeDoMes(mes)} para entrar.`
-    : "Termine uma partida em sala (com mais alguém) ou um desafio para entrar no ranking.";
+    : "Termine uma partida em sala (com mais alguém) ou um desafio para entrar no ranking.");
 }
 
 // Aba "Este mês": quem venceu o mês passado, numa faixa em cima.
@@ -6811,7 +6981,7 @@ function desenharPilhasDoRanking(caixa, tres, minhaPosicao) {
       pilha.style.setProperty("--cor-jogador", m.cor);
       pilha.style.setProperty("--borda-jogador", m.borda);
       for (let k = 0; k < ALTURA[i]; k++) pilha.appendChild(elemento("span", "pilha-ficha"));
-      pilha.appendChild(avatar(r.nome, r.corMesa, "ficha", i === minhaPosicao ? "eu" : idDoRanking(r)));
+      pilha.appendChild(fichaDePe(avatar(r.nome, r.corMesa, `ficha ${["ouro", "prata", "bronze"][i]}`, i === minhaPosicao ? "eu" : idDoRanking(r)), i + 1));
       coluna.appendChild(elemento("span", "pilha-posicao", `${i + 1}º`));
       coluna.appendChild(pilha);
       coluna.appendChild(elemento("strong", "pilha-nome", i === minhaPosicao ? `${r.nome} (você)` : r.nome));
@@ -6849,7 +7019,7 @@ function abrirAmigos(de = null) {
   mostrarTela("tela-amigos");
   if (window.familia) { familia.abrirAmigos(); return; }
   document.getElementById("amigos-adicionar").hidden = true;
-  document.getElementById("amigos-status").textContent = "Os amigos precisam de internet. Confira a conexão e tente de novo.";
+  falar("amigos", "Os amigos precisam de internet. Confira a conexão e tente de novo.");
   ["amigos-pedidos", "amigos-meus", "amigos-esperando", "amigos-sugestoes"].forEach(id => { document.getElementById(id).hidden = true; });
 }
 
@@ -6969,6 +7139,72 @@ function cairNeve(agora) {
   ctx.globalAlpha = 1;
 }
 
+// ---------- o personagem ----------
+// Ele pisca, olha em volta e, no início, acena, batuca o lápis ou faz um dado do cartão
+// pular. Nada roda quadro a quadro: de tempos em tempos, um relógio muda uma variável ou
+// uma classe do desenho (o style.css faz o movimento). Para com o app no fundo ou se o
+// aparelho pede menos movimento.
+let relogioDoPersonagem = 0;
+const entre = (de, ate) => de + Math.random() * (ate - de);
+
+function cuidarDoPersonagem() {
+  clearTimeout(relogioDoPersonagem);
+  if (document.visibilityState === "hidden" || menosMovimento()) return;
+  relogioDoPersonagem = setTimeout(() => { mexerPersonagem(); cuidarDoPersonagem(); }, entre(1700, 3600));
+  if (relogioDoPersonagem && relogioDoPersonagem.unref) relogioDoPersonagem.unref(); // (nos testes, não segura o fim)
+}
+
+function mexerPersonagem() {
+  const caras = [...document.querySelectorAll(".heroi, .logo-dado, .espiando svg")]
+    .filter(c => c.getClientRects().length && !c.querySelector('[href="#cara-dorme"]'));
+  if (!caras.length) return;
+  const mudar = (propriedades, volta) => {
+    const ajustar = sim => caras.forEach(c => Object.entries(propriedades).forEach(([nome, valor]) =>
+      sim ? c.style.setProperty(nome, valor) : c.style.removeProperty(nome)));
+    ajustar(true);
+    setTimeout(() => ajustar(false), volta);
+  };
+  const sorte = Math.random(), noInicio = !document.getElementById("tela-inicio").hidden;
+  if (noInicio && sorte > 0.72) {
+    const personagem = document.getElementById("personagem"), dados = document.querySelectorAll(".espiando svg");
+    if (sorte > 0.92 && dados.length) reanimar(dados[Math.floor(Math.random() * dados.length)], "pulinho");
+    else if (sorte > 0.8 && window.innerWidth < 900) sorrir(personagem, 1100); // (no celular, o balão cobre a mão que acena)
+    else fazerGesto(personagem, sorte > 0.8 ? "acenando" : "batucando");
+  } else if (sorte > 0.5) {
+    const [x, y] = [[4, -20], [-13, 0], [8, 17], [10, -6]][Math.floor(Math.random() * 4)];
+    mudar({ "--olha-x": `${x}px`, "--olha-y": `${y}px` }, entre(700, 1500));
+  } else mudar({ "--olho": "0.06" }, 130);
+}
+
+function fazerGesto(personagem, gesto) {
+  personagem.classList.remove("acenando", "batucando");
+  reanimar(personagem, gesto);
+  clearTimeout(fazerGesto.volta);
+  fazerGesto.volta = setTimeout(() => personagem.classList.remove(gesto), 1600);
+}
+
+// No alto da partida, ele ri do YAM e do bônus e fica triste com a casa riscada.
+function reagirNaPartida(cara) {
+  const rosto = document.querySelector("#tela-jogo .logo-dado");
+  mudarCara(rosto, cara);
+  reanimar(rosto, "pulando");
+  clearTimeout(reagirNaPartida.volta);
+  reagirNaPartida.volta = setTimeout(() => mudarCara(rosto, "feliz"), 2400);
+}
+
+// Tocou no personagem do início: ele pula e ri.
+function brincarComPersonagem() {
+  const personagem = document.getElementById("personagem");
+  reanimar(personagem, "pulando");
+  sorrir(personagem, 1400);
+}
+
+function sorrir(personagem, tempo) {
+  personagem.classList.add("ri");
+  clearTimeout(sorrir.volta);
+  sorrir.volta = setTimeout(() => personagem.classList.remove("ri"), tempo);
+}
+
 // Tocou no boneco de neve: ele pula, os guizos tocam e vem uma nevasca.
 function nevasca() {
   reanimar(document.getElementById("boneco-de-neve"), "pulando");
@@ -7019,9 +7255,10 @@ function verEscolhasDeNatal() {
 }
 
 document.addEventListener("visibilitychange", () => {
+  cuidarDoPersonagem();
   if (document.visibilityState === "hidden") { cuidarDaNeve(); return; }
   if (epocaDeNatal() !== naEpocaDeNatal) conferirNatal();
-  if (enfeitado) document.getElementById("inicio-ola").textContent = saudacaoDoInicio(nomeJogador); // virou o dia
+  if (enfeitado) cumprimentar(nomeJogador); // virou o dia
   cuidarDaNeve();
 });
 window.addEventListener("resize", () => { if (quadroDaNeve) cuidarDaNeve(); });
@@ -7184,6 +7421,7 @@ if (typeof MutationObserver === "function") {
     }
     cuidarDoFoco();
     acertarEntradas();
+    pintarBarra();
   });
   [...JANELAS.map(([id]) => id), ...telas].forEach(id => {
     observador.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
@@ -7191,6 +7429,9 @@ if (typeof MutationObserver === "function") {
   observador.observe(document.getElementById("bv-pontos"), { subtree: true, attributes: true, attributeFilter: ["class"] }); // os passos das boas-vindas
   acertarEntradas();
 }
+
+cuidarDoPersonagem();
+{ const t = setTimeout(() => document.getElementById("tela-inicio").classList.remove("entra"), 3000); if (t && t.unref) t.unref(); } // (a abertura já passou)
 
 // chegou até aqui: o app carregou inteiro (o index.html confere)
 window.yamCarregado = true;

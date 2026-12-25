@@ -1,0 +1,97 @@
+# Desenho do YAM
+
+O YAM é o placar de um jogo de dados que a família e os amigos jogam juntos, cada um com o celular na mão. Ele deve parecer um desenho animado que acontece em cima da mesa de jogo: feltro, folha de papel, lápis, fichas e um dado com cara de gente.
+
+Este arquivo vale para todas as telas. Se uma tela nova não couber nestas regras, mude a tela, não a regra.
+
+## Cores
+
+São quatro. Nenhuma outra entra em botão, texto, fundo ou borda.
+
+| Função | Nome | Valor | Onde aparece |
+|---|---|---|---|
+| Fundo | papel | `#FFFAF0` | a folha de pontos, os cartões, as janelas e o texto em cima do feltro |
+| Texto | tinta | `#2A1D0E` | todo o texto em cima do papel, o contorno e o "chão" de tudo que é desenhado |
+| Secundária | feltro | `#1F6B47` | a mesa, o cabeçalho da tabela e a tira do total |
+| Destaque | dourado | `#F2B53A` | o botão principal, o que está ativo e o número que importa na tela |
+
+- O feltro segue a cor de mesa que a pessoa escolheu em Mais. As outras três não mudam.
+- Os tons de apoio saem do papel e da tinta: parede, linha da tabela, coluna dos nomes, linhas de total e texto secundário. Eles são neutros.
+- No tema escuro o papel vira `#2B251D`, a parede `#1D1813`, a tinta `#0F0A05` e o texto `#F1E7CF`. O dourado e o feltro continuam. O personagem e as fichas de pé ganham um contorno claro (`--contorno-claro`), para não sumir na parede.
+- Vermelho só em erro e em ação que apaga alguma coisa.
+- Objeto desenhado tem a cor dele: madeira da mesa, dados (a cor escolhida pela pessoa), fichas dos jogadores, lápis e enfeites de Natal.
+- Todo texto tem contraste de pelo menos 4,5 para 1 com o que está atrás dele.
+
+## Letras
+
+Duas fontes, guardadas em `fontes/`.
+
+| Fonte | Peso | Altura de linha | Onde |
+|---|---|---|---|
+| **Titan One** | 400 | 1 em número, 1,1 em título | títulos, botões principais, totais e números grandes |
+| **Nunito** | 700 | 1,35 em texto, 1,2 em nome e rótulo, 1 na tabela | o resto |
+| **Nunito** | 900 | as mesmas | números da tabela, botão secundário e nome que precisa saltar |
+
+São quatro tamanhos por tela, no máximo. Eles moram em `--t1` a `--t5`, no começo do `style.css`.
+
+| Tela | Tamanhos |
+|---|---|
+| Início | 44, 28, 16, 14 |
+| Partida | 28, 20, 16, 14 |
+| Dados | 20, 16, 14 |
+| Fim de jogo | 88, 28, 16, 14 |
+| Pódio | 44, 28, 16, 14 |
+| Sala de espera | 72, 28, 16, 14 |
+| Histórico, Estatísticas, Ranking, Amigos, Como jogar, Mais e boas-vindas | 44, 20, 16, 14 |
+| Janelas | 28, 20, 16, 14 |
+
+- O texto principal tem 16px ou mais. O 14 é só de apoio.
+- O carimbo ("YAM!" com 84, os outros com 56) aparece por cima da Partida e conta como o quarto tamanho dela.
+- "Letra maior", em Mais, soma 2px em cada um.
+- O tamanho maior de cada tela encolhe com a largura do celular. Abaixo de 385px, o apoio do Início, o nome das jogadas e o exemplo dentro dos campos encolhem também, para nada quebrar no meio nem ficar cortado.
+- O letreiro "YAM" e a letra dentro da ficha são desenho, não texto.
+
+## Espaço e canto
+
+- Espaço: múltiplo de 4. Os de sempre são 4, 8, 12, 16, 20, 24, 32 e 48. Fora disso, só o encaixe de um desenho no outro.
+- Canto de 16px (`--canto`) no que se toca, nos cartões e nas janelas. Canto de 12px (`--canto-2`) na folha e nas listas.
+- Ponta redonda (`--redondo`) é de objeto: ficha, foto, contador, trilho da chave, barra do gráfico.
+- Dado tem o canto de dado, também quando vira chave, caixa de marcar ou marcador de lista.
+
+## Como as peças são feitas
+
+- **Contorno de tinta** de 3 a 4px em tudo que é objeto: botão, cartão, folha, janela, balão. Objeto miúdo usa 2 ou 2,5.
+- **Letra dourada ou de papel em cima da mesa** leva o mesmo contorno, para continuar legível em qualquer cor de mesa.
+- **Chão de tinta**: a peça tem altura. É a mesma cor do contorno, sem degradê e sem desfoque. Sombra macia só no dado, que é o de sempre.
+- **Botão**: dourado é o principal, e cada tela tem um só. Os outros são de papel. Passar o mouse clareia, apertar afunda até o chão, desativado vira só um tracejado, sem fundo e sem chão.
+- **Dado parado e dado segurado**: iguais aos de antes. A rolagem em 3D também.
+- **Casa riscada**: rabisco de lápis. **Casa da vez**: dourada, com o lápis em cima.
+- **Jogador**: ficha na cor da mesa da pessoa, com a inicial ou a foto.
+- **Textura da mesa** (feltro, tecido, couro, madeira): risco escuro sobre a cor, nunca claro, para o texto por cima manter o contraste.
+- **Ícones**: traço de 2,8 com ponta redonda, na cor do texto. Sem quadradinho colorido atrás e sem emoji. Os emojis das reações da sala são conteúdo que a pessoa escolhe mandar.
+
+## Layout
+
+- Uma coisa manda em cada tela: o personagem e o botão no Início, a folha na Partida, o número grande nas outras.
+- Texto alinhado à esquerda. O que importa ocupa cerca de 60% da largura.
+- Blocos se separam por espaço e por linha, não por uma pilha de cartões iguais.
+- Com os dados abertos, todas as casas jogáveis da tabela continuam à vista.
+- Lista e formulário têm vazio, carregando e erro desenhados, com frase de gente.
+- A barra de cima do celular acompanha a cor do alto da tela: parede no Início e no pódio, mesa nas outras.
+- As imagens que o app compartilha, a de abertura do iPhone e a prévia do link usam as mesmas peças.
+
+## Movimento
+
+- Só `transform` e `opacity`, para não pesar em celular antigo.
+- Nenhuma animação atrasa um toque.
+- Tudo para quando o app vai para o fundo e quando o aparelho pede menos movimento.
+- O personagem reage ao jogo: acena ao abrir, espia nos dados, ri no YAM.
+- O enfeite que se mexe (neve, luzes, confete) fica por trás do toque: nunca pega um clique.
+
+## Natal
+
+É uma camada por cima do desenho normal: varal de luzes, neve, pinheiro, boneco de neve, gorro e azevinho. Vai de 1º de dezembro a 6 de janeiro e some sozinha no dia 7, pela data do aparelho.
+
+- Quem decide é `epocaDeNatal()`, em `app.js`. O começo do `index.html` faz a mesma conta para a tela já abrir certa.
+- Todo enfeite tem a classe `so-natal` (ou `natal-jogo`, na partida). Sem ela, não entra.
+- O desenho normal tem que ficar inteiro e bonito sem nenhum enfeite.

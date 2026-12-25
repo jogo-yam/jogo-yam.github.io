@@ -2,7 +2,7 @@
 // VERSAO do app.js, nos ?v= do index.html e na 1ª linha do familia.js, do dica.js e
 // do style.css (um teste confere). Sem isso, quem já tem o app continua com os
 // arquivos de antes.
-const CACHE_NAME = "yam-cache-v182";
+const CACHE_NAME = "yam-cache-v183";
 const versaoDaCopia = nome => Number(nome.replace("yam-cache-v", ""));
 const VERSAO = versaoDaCopia(CACHE_NAME);
 const PAGINA = "./index.html";
@@ -20,7 +20,7 @@ const FILES_TO_CACHE = [
   "./icone-mesa-apple-180.png",
   "./icone-mesa-32.png",
   "./fontes/nunito.woff2",
-  "./fontes/fredoka.woff2",
+  "./fontes/titan-one.woff2",
   "./sons/palmas.mp3",
   "./sons/risada.mp3",
   "./sons/bravo.mp3",
