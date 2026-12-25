@@ -1,4 +1,4 @@
-/* YAM v186 */
+/* YAM v187 */
 /* O desenho do app: feltro, papel, lápis, fichas e um dado com cara de gente.
    As regras (cores, letras, espaço, cantos, movimento) estão no DESIGN.md. */
 
@@ -905,6 +905,9 @@ input::-webkit-inner-spin-button {
 body[data-tela="tela-inicio"] { padding: 0; }
 .inicio {
   --lado: max(16px, env(safe-area-inset-right), env(safe-area-inset-left));
+  --beirada: 64px; /* da ponta da mesa até o botão grande: é onde ele pisa */
+  --vao: 16px;     /* entre um botão e outro */
+  --pe: 24px;      /* dos botões até o menu */
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -949,14 +952,14 @@ body[data-tela="tela-inicio"] { padding: 0; }
 /* o palco: o que sobra entre o letreiro e a mesa */
 .palco {
   position: relative;
-  flex: 1 1 0;
-  min-height: 160px;
+  flex: 1 1 0; /* (fica com o que sobra: é ele que cede quando falta lugar, e a tela não rola) */
+  min-height: 100px;
 }
 .palco-fundo,
 .palco-frente {
   position: absolute;
   inset: 0;
-  container-type: size;
+  container: palco / size;
 }
 .palco-fundo { z-index: 1; }
 .palco-frente { z-index: 3; pointer-events: none; }
@@ -966,7 +969,7 @@ body[data-tela="tela-inicio"] { padding: 0; }
   --h: min(38dvh, 100vw, 420px);
   position: absolute;
   right: calc(var(--h) * -0.1);
-  bottom: calc(-60px - var(--h) * 0.07);
+  bottom: calc(4px - var(--beirada) - var(--h) * 0.07);
   height: var(--h);
   aspect-ratio: 900 / 1060;
   pointer-events: none;
@@ -1007,8 +1010,9 @@ body[data-tela="tela-inicio"] { padding: 0; }
 .balao-ponta .ponta { fill: var(--superficie); }
 .balao-ponta .risco { fill: none; stroke: var(--tinta); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
 @supports (height: 1cqh) {
-  .personagem { --h: min((100cqh + 60px) / 0.78, 100cqw, 420px); }
+  .personagem { --h: min((100cqh + var(--beirada) - 4px) / 0.78, 100cqw, 420px); }
   .balao { bottom: clamp(20px, 100cqh - 172px, 104px); }
+  :where(:root[data-letra="grande"]) .balao { bottom: clamp(12px, 100cqh - 182px, 104px); }
 }
 /* o cumprimento e o "Recorde:" correm juntos, na mesma frase */
 .inicio-ola,
@@ -1041,7 +1045,7 @@ body[data-tela="tela-inicio"] { padding: 0; }
   flex: none;
   display: flex;
   flex-direction: column;
-  padding: 64px var(--lado) 0;
+  padding: var(--beirada) var(--lado) 0;
   background-color: var(--destaque);
   background-image: var(--textura-mesa);
 }
@@ -1072,11 +1076,11 @@ body[data-tela="tela-inicio"] { padding: 0; }
   --chao: 9px;
   padding: 12px 20px;
 }
-.inicio-grande strong { font: 400 clamp(22px, 7.4vw, var(--t2))/1.1 var(--letra-titulo); }
+.inicio-grande strong { font: 400 clamp(22px, (100vw - 82px) / 10.8, var(--t2))/1.1 var(--letra-titulo); } /* ("Continuar o desafio" numa linha só) */
 .inicio-grande small { margin-top: 4px; }
 .inicio-outra.link {
   align-self: flex-start;
-  margin: 12px 0 -8px -4px;
+  margin: calc(var(--vao) - 4px) 0 -8px -4px;
   color: var(--creme);
   font-weight: 900;
 }
@@ -1085,7 +1089,7 @@ body[data-tela="tela-inicio"] { padding: 0; }
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
-  margin-top: 16px;
+  margin-top: var(--vao);
 }
 .cartao { display: flex; flex-direction: column; }
 .cartao button {
@@ -1117,10 +1121,12 @@ body[data-tela="tela-inicio"] { padding: 0; }
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 20px;
+  margin-top: calc(var(--vao) + 4px);
+  padding-inline: 10px;
 }
 .inicio-terminar .icone { width: 24px; height: 24px; margin: 0; }
 .inicio-terminar strong { font: 400 var(--t4)/1.1 var(--letra-titulo); }
+@media (max-width: 899px) { .inicio-terminar strong { font-size: min(var(--t4), (100vw - 94px) / 18.4); } } /* (a data e a hora na mesma linha) */
 .inicio-terminar small { margin-top: 4px; font-size: var(--t5); }
 
 /* o menu, na madeira da mesa: preso embaixo, mesmo quando a tela rola */
@@ -1130,7 +1136,7 @@ body[data-tela="tela-inicio"] { padding: 0; }
   z-index: 3;
   display: flex;
   justify-content: space-between;
-  margin: 24px calc(var(--lado) * -1) 0;
+  margin: var(--pe) calc(var(--lado) * -1) 0;
   padding: 4px max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
   border-top: 4px solid var(--tinta);
   background: var(--veios) 0 4px, var(--madeira);
@@ -1157,19 +1163,62 @@ body[data-tela="tela-inicio"] { padding: 0; }
 }
 /* tela baixinha: menos ar, e os dados que espiam ficam para as maiores */
 @media (max-height: 720px) {
-  .mesa-inicio { padding-top: 56px; }
+  .inicio { --beirada: 56px; --pe: 20px; }
+  .palco { min-height: 84px; }
   .espiando { display: none; }
-  .inicio-menu { margin-top: 20px; }
+  .inicio-outra[hidden] + .cartoes { margin-top: 28px; } /* (longe do chão do botão grande) */
 }
 @media (max-height: 660px) {
-  .mesa-inicio { padding-top: 48px; }
-  .cartoes, .inicio-menu { margin-top: 12px; }
-  .inicio-outra.link { margin-top: 8px; }
+  .inicio { --beirada: 48px; --vao: 12px; --pe: 12px; }
+  .inicio-outra[hidden] + .cartoes { margin-top: 24px; }
 }
 @media (max-height: 620px) {
+  .inicio { --beirada: 40px; --vao: 8px; --pe: 8px; }
   .resumo-recorde > span { font-size: 32px; }
-  .palco { min-height: 176px; }
+  .cartao small { display: none; }
+  .cartao button { min-height: 52px; }
 }
+@media (max-height: 539px) { .palco { min-height: 176px; } } /* (celular deitado: aqui a tela rola mesmo) */
+
+/* com partida em pausa entra uma linha a mais. Quem dá lugar é o enfeite, e a tela continua
+   firme, sem rolar: primeiro os espaços, depois os dados que espiam e, na tela pequena, a
+   explicação dos dois cartões */
+@media (max-height: 930px) and (min-height: 721px) and (max-width: 899px) {
+  :root[data-natal] .inicio:has(.inicio-terminar:not([hidden])) .letreiro { height: clamp(60px, var(--livre) * 0.11, 128px); }
+}
+@media (max-height: 930px) and (min-height: 540px) and (max-width: 899px) {
+  .inicio:has(.inicio-terminar:not([hidden])) { --beirada: 56px; --vao: 12px; --pe: 16px; }
+  .inicio:has(.inicio-outra:not([hidden]) ~ .inicio-terminar:not([hidden])) .espiando,
+  :root[data-letra="grande"] .inicio:has(.inicio-terminar:not([hidden])) .espiando { display: none; }
+  :root[data-letra="grande"] .inicio:has(.inicio-terminar:not([hidden])) .letreiro { height: clamp(52px, var(--livre) * 0.095, 88px); }
+  :root[data-letra="grande"] .inicio:has(.inicio-terminar:not([hidden])) .inicio-outra[hidden] + .cartoes { margin-top: 24px; }
+}
+@media (max-height: 830px) and (min-height: 540px) and (max-width: 899px) {
+  .inicio:has(.inicio-terminar:not([hidden])) { --beirada: 48px; --pe: 14px; }
+  .inicio:has(.inicio-terminar:not([hidden])) .espiando { display: none; }
+  .inicio:has(.inicio-terminar:not([hidden])) .inicio-outra[hidden] + .cartoes { margin-top: 24px; }
+}
+@media (max-height: 720px) and (min-height: 540px) and (max-width: 899px) {
+  .inicio:has(.inicio-terminar:not([hidden])) { --vao: 8px; --pe: 12px; }
+  .inicio:has(.inicio-terminar:not([hidden])) .letreiro { height: clamp(52px, var(--livre) * 0.095, 88px); }
+  .inicio:has(.inicio-terminar:not([hidden])) .cartao button { min-height: 52px; }
+  .inicio:has(.inicio-terminar:not([hidden])) .cartao small { display: none; }
+}
+
+@media (max-height: 620px) and (min-height: 540px) and (max-width: 899px) {
+  .inicio:has(.inicio-terminar:not([hidden])) { --beirada: 36px; --pe: 6px; }
+}
+
+/* palco baixo: o balão encurta, para não subir no letreiro (com a letra maior, encurta antes):
+   sai a média, depois o número diminui e, por último, sai o cumprimento e fica só o recorde */
+@container palco (max-height: 192px) { .balao { bottom: 12px; } }
+@container palco (max-height: 176px) { .inicio-resumo > div:not(.resumo-recorde) { display: none; } }
+@container palco (max-height: 184px) { :root[data-letra="grande"] .inicio-resumo > div:not(.resumo-recorde) { display: none; } }
+@container palco (max-height: 140px) { .resumo-recorde > span { font-size: 32px; } }
+@container palco (max-height: 156px) { :where(:root[data-letra="grande"]) .resumo-recorde > span { font-size: 32px; } }
+@container palco (max-height: 116px) { .balao:has(.inicio-resumo:not([hidden])) .inicio-ola { display: none; } }
+@container palco (max-height: 140px) { :root[data-letra="grande"] .balao:has(.inicio-resumo:not([hidden])) .inicio-ola { display: none; } }
+@container palco (max-height: 96px) { .balao { bottom: -10px; } }
 /* "Desafiar amigos" numa linha só */
 @media (max-width: 380px) {
   .cartoes { gap: 8px; }
@@ -1179,11 +1228,12 @@ body[data-tela="tela-inicio"] { padding: 0; }
 /* tela estreita: a ponta do balão é curta, para não encostar no rosto dele */
 @media (max-width: 350px) {
   .balao-ponta { bottom: 8px; transform: scaleX(0.55); transform-origin: 0 50%; }
+  @container palco (max-height: 136px) { .balao:has(.inicio-resumo:not([hidden])) .inicio-ola { display: none; } }
 }
 
 /* computador: a mesa toda, com o personagem grande e os botões lado a lado */
 @media (min-width: 900px) and (min-height: 560px) {
-  .inicio { --lado: max(32px, calc((100vw - 1040px) / 2)); }
+  .inicio { --lado: max(32px, calc((100vw - 1040px) / 2)); --beirada: 64px; }
   .inicio-topo { padding-inline: var(--lado); }
   .letreiro { height: clamp(96px, 19dvh, 168px); max-width: none; }
   .personagem { --h: min((100cqh + 60px) / 0.78, 620px); right: calc(var(--lado) + 24px); }
@@ -1199,6 +1249,11 @@ body[data-tela="tela-inicio"] { padding: 0; }
   .inicio-terminar { grid-column: 2 / 4; grid-row: 2; }
   .inicio-menu { grid-column: 1 / -1; justify-content: center; gap: 32px; }
   .inicio-menu button { font-size: var(--t4); }
+  @container palco (max-height: 212px) { /* (janela baixinha) */
+    .balao { bottom: 12px; padding-block: 12px; }
+    .resumo-recorde > span { font-size: 48px; }
+  }
+  @container palco (min-height: 150px) { .inicio-resumo > div:not(.resumo-recorde) { display: block; } }
 }
 
 /* ---------- partida ---------- */
@@ -1249,8 +1304,10 @@ body[data-tela="tela-inicio"] { padding: 0; }
 }
 
 /* a tabela enche a moldura: com pouco espaço as linhas ficam mais baixas
-   (o app.js acha a altura) para caber tudo sem rolar; só abaixo disso ela rola */
+   (o app.js acha a altura) para caber tudo sem rolar; só abaixo disso ela rola.
+   O app.js desce a --linha de 30 a 25px; aqui cada passo vale mais (de 30 a 21px, inteiros, para o arredondamento não criar 1px de sobra) */
 table {
+  --altura: calc(var(--linha, 30px) * 1.8 - 24px);
   width: 100%;
   height: calc(100% - 1px); /* (1px de folga para o arredondamento: senão ela "não cabe" por meio pixel) */
   border-collapse: separate;
@@ -1258,7 +1315,7 @@ table {
   table-layout: fixed;
 }
 th, td {
-  height: var(--linha, 30px);
+  height: var(--altura);
   padding: 0;
   border-right: 1.5px solid var(--borda);
   border-bottom: 1.5px solid var(--borda);
@@ -1284,7 +1341,7 @@ thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  height: calc(var(--linha, 30px) + 6px);
+  height: calc(var(--altura) + 6px);
   border-right-color: color-mix(in srgb, var(--destaque) 78%, #fff);
   border-bottom: 3px solid var(--tinta);
   background: var(--destaque);
@@ -1389,7 +1446,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
   position: sticky;
   bottom: 0;
   z-index: 1;
-  height: calc(var(--linha, 30px) + 14px);
+  height: calc(var(--altura) + 14px);
   border: none;
   background: var(--funda);
   box-shadow: 0 8px 0 var(--funda), inset 0 3px 0 var(--tinta); /* (a primeira cobre a sobrinha de 1px embaixo no iPhone) */
@@ -1441,7 +1498,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
   pointer-events: none;
 }
 #total-geral-final[data-rodadas]::before { content: attr(data-rodadas-cima); transform: translateY(-100%); }
-#total-geral-final[data-rodadas]::after { content: attr(data-rodadas); }
+#total-geral-final[data-rodadas]::after { content: attr(data-rodadas); bottom: 0; overflow: hidden; } /* (preso na linha: 2px para fora já faziam a tabela rolar) */
 
 /* ---------- marcar pelos dados ---------- */
 /* as casas onde a jogada pode ir, com o valor escrito; a sugerida é a dourada */
@@ -1550,6 +1607,14 @@ tbody tr td.proxima:focus-within::after { display: none; }
 .familia-barra .botao-chat .icone { width: 20px; height: 20px; margin: 0; }
 .familia-barra .chat-contador { height: 20px; min-width: 20px; margin: 0 0 0 4px; } /* (o botão não cresce com ele) */
 @media (max-width: 370px) { .familia-barra { column-gap: 4px; } }
+/* quem criou a sala vê também o Encerrar: os botões apertam, e o número da sala continua inteiro */
+@media (max-width: 480px) {
+  .familia-barra:has(> button:nth-of-type(3):not([hidden])) { column-gap: 4px; }
+  .familia-barra:has(> button:nth-of-type(3):not([hidden])) > button { padding-inline: 4px; }
+  .familia-barra:has(> button:nth-of-type(3):not([hidden])) > button:not(.botao-chat) .icone { display: none; }
+  .familia-barra:has(> button:nth-of-type(3):not([hidden])) .chat-contador { position: absolute; z-index: 1; top: -8px; right: -6px; margin: 0; }
+}
+@media (max-width: 385px) { :root[data-letra="grande"] .familia-barra:has(> button:nth-of-type(3):not([hidden])) strong { font-size: 14px; } }
 /* Botões pequenos: o desenho continua compacto (a tabela precisa do espaço), mas
    o toque pega também uma faixa em volta deles. */
 .familia-barra button::after,
@@ -1655,6 +1720,19 @@ tbody tr td.proxima:focus-within::after { display: none; }
   border-radius: var(--canto-2);
   font-size: var(--t3);
 }
+/* na vez dos outros ela abre por cima da folha, que assim não sai do lugar */
+.barra-vez:not(.minha) { position: relative; }
+.barra-vez:not(.minha) > .vez-reacoes {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -3px;
+  right: -3px;
+  z-index: 3;
+  padding: 4px 4px 7px;
+  border: 3px solid var(--tinta);
+  border-radius: var(--canto);
+  background: var(--superficie);
+}
 
 /* desafio com os mesmos dados: toca e abre como funciona */
 .faixa-desafio {
@@ -1704,28 +1782,38 @@ tbody tr td.proxima:focus-within::after { display: none; }
 /* ---------- tela baixa (celular no navegador) ou com as barras da sala: a folha inteira ainda cabe ---------- */
 @media (max-height: 720px) {
   .cabecalho-jogo { margin-bottom: 4px; }
-  .total-geral td { height: calc(var(--linha, 30px) + 11px); }
+  .total-geral td { height: calc(var(--altura) + 11px); }
   .acoes.acoes-jogo { margin-top: 8px; padding-bottom: 4px; }
   .acoes-jogo button { min-height: 44px; }
   .acoes-jogo #botao-desfazer { min-height: 40px; }
 }
 #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .cabecalho-jogo { margin-bottom: 4px; }
 #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) :is(.familia-barra, .faixa-desafio, .barra-vez) { margin-bottom: 8px; }
-#tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .total-geral td { height: calc(var(--linha, 30px) + 11px); }
+#tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .total-geral td { height: calc(var(--altura) + 11px); }
 #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .acoes.acoes-jogo { margin-top: 8px; padding-bottom: 4px; }
 #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .acoes-jogo button { min-height: 44px; }
 /* com alguma barra à vista (sala, desafio, marcar), tudo se junta mais, para a folha inteira
-   caber. Até 880px: nos iPhones, a hora e a barra de gestos tomam uns 90px dessa altura */
-@media (max-height: 880px) {
+   caber. Até 930px: nos iPhones, a hora e a barra de gestos tomam uns 100px dessa altura */
+@media (max-height: 930px) {
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .cabecalho-jogo { height: 36px; margin-bottom: 4px; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) :is(.familia-barra, .faixa-desafio, .barra-vez) { margin-bottom: 4px; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .familia-barra { row-gap: 0; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .barra-vez { padding-block: 0; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .barra-marcar { margin-top: 8px; padding-block: 4px; }
-  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) thead th { height: calc(var(--linha, 30px) + 4px); }
-  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .total-geral td { height: calc(var(--linha, 30px) + 8px); }
+  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) thead th { height: calc(var(--altura) + 4px); }
+  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .total-geral td { height: calc(var(--altura) + 8px); }
+  :root[data-letra="grande"] #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .total-geral td { height: calc(var(--altura) + 10px); } /* (o número cabe inteiro na linha) */
+  .total-numero { position: relative; top: -1.5px; } /* (a caixa da letra passava 1px da folha, e a folha rolava por isso) */
+  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) #total-geral-final::before,
+  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) #total-geral-final::after { line-height: 1; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .acoes.acoes-jogo { margin-top: 4px; padding-bottom: 4px; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .acoes-jogo button { min-height: 44px; }
+  /* a casa do bônus fica só com a barrinha (ou "sem bônus"), sem o zero em cima */
+  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio):not([hidden])) #tableBody td:has(> .dica-bonus) { font-size: 0; }
+  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio):not([hidden])) .dica-bonus:not(.perdido) { margin-top: 2px; }
+  /* o resumo da sala: numa linha só com os dados de alguém à vista; escolhendo onde marcar, sai */
+  #tela-jogo:has(> .barra-vez:not([hidden]) > .vez-dados:not(:empty)) .familia-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tela-jogo:has(> .barra-marcar:not([hidden])) .familia-status { display: none; }
 }
 
 /* ---------- celular bem estreito (320px) ---------- */
@@ -1758,7 +1846,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   tbody td.marcou > input { animation: marcou 0.42s both; }
   td.mudou { animation: mudou 0.7s ease-out; }
-  .total-geral td.mudou .total-numero { display: inline-block; animation: engole 0.4s both; }
+  .total-geral td.mudou:not(.total-oculto) .total-numero { display: inline-block; animation: engole 0.4s both; } /* (com o olho fechado, o número fica escondido) */
   .total-geral td.mudou { animation: none; }
   tbody td.proxima::after { animation: escreve 3.8s 0.8s 3; }
   tbody tr td.piscar { animation: chama-casa 0.5s ease-in-out 3; }
@@ -1805,14 +1893,19 @@ tbody tr td.proxima:focus-within::after { display: none; }
   inset: 0;
   z-index: 25;
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: calc(80px + env(safe-area-inset-top)) 16px 24px;
+  flex-direction: column;
+  align-items: center;
+  padding: calc(16px + env(safe-area-inset-top)) 16px 12px;
   background: var(--veu);
   overflow-y: auto; /* mais alta que a tela: rola, e nada fica cortado */
   overscroll-behavior: contain;
 }
 .janela.por-cima { z-index: 45; }
+/* o vão em cima e embaixo da folha: numa folha alta são eles que encolhem primeiro (sem isso,
+   por poucos pixels a janela inteira ficava com uma folga para cima e para baixo) */
+.janela::before { content: ""; flex: 0 1000 64px; }
+.janela::after { content: ""; flex: 0 1000 12px; }
+.janela > .janela-caixa { flex: none; }
 .janela-caixa,
 .fim-caixa {
   position: relative;
@@ -1827,14 +1920,13 @@ tbody tr td.proxima:focus-within::after { display: none; }
 .janela-caixa h2 { margin-bottom: 8px; font: 400 var(--t2)/1.1 var(--letra-titulo); text-wrap: balance; }
 
 /* a que sobe de baixo (os dados); com mouse, fica no meio da tela */
-.janela.janela-baixo { align-items: flex-start; padding: 24px 12px calc(12px + env(safe-area-inset-bottom)); }
+.janela.janela-baixo { padding: 24px 12px calc(12px + env(safe-area-inset-bottom)); }
+.janela.janela-baixo::before,
+.janela.janela-baixo::after { content: none; }
 @media (max-width: 350px) { .janela { padding-inline: 8px; } }
 .janela.janela-baixo > .janela-caixa { margin-top: auto; }
 @media (hover: hover) and (pointer: fine) {
   .janela.janela-baixo > .janela-caixa { margin-block: auto; }
-}
-@media (max-height: 640px) {
-  .janela { padding-top: calc(16px + env(safe-area-inset-top)); }
 }
 
 /* os botões de uma janela: o principal na frente, maior */
@@ -3218,13 +3310,19 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
   pointer-events: none;
 }
 .janela-cara .logo-dado { display: block; width: 100%; height: 100%; }
-.janela:has(> * > .janela-cara) { padding-top: calc(88px + env(safe-area-inset-top)); }
-:root[data-natal] .janela:has(> * > .janela-cara) { padding-top: calc(100px + env(safe-area-inset-top)); } /* (o gorro) */
+.janela:has(> * > .janela-cara)::before { flex-basis: 72px; min-height: 28px; } /* (ele não sai da tela) */
+:root[data-natal] .janela:has(> * > .janela-cara)::before { flex-basis: 84px; } /* (o gorro) */
 .janela.janela-instalar > .janela-caixa { margin-block: auto; }
 
 .janela-caixa > .dica { margin-bottom: 12px; }
 .janela-caixa > .largo { margin-top: 12px; }
 .janela-caixa > button.link { display: block; margin: 4px 0 0 -4px; text-align: left; }
+/* criar sala com a letra maior: menos ar, e a janela cabe inteira */
+@media (max-height: 930px) {
+  :root[data-letra="grande"] #janela-familia .janela-caixa { padding-block: 16px 8px; }
+  :root[data-letra="grande"] #janela-familia :is(h2, .familia-modo) { margin-bottom: 4px; }
+  :root[data-letra="grande"] #janela-familia button.link { margin-top: 0; }
+}
 .pergunta-texto {
   white-space: pre-line; /* "\n" no texto vira quebra de linha */
   user-select: text;
@@ -3284,6 +3382,12 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 
 /* --- convidar e desafiar --- */
 .caixa-convidar { display: flex; flex-direction: column; align-items: stretch; }
+/* muitos amigos: encolhe a lista, que já rola por dentro, e o personagem fica no lugar */
+@media (min-height: 620px) {
+  .janela > .caixa-convidar { flex-shrink: 1; min-height: 0; }
+  .caixa-convidar > :not(.convidar-lista) { flex-shrink: 0; }
+  .janela:has(.convidar-lista > :nth-child(7))::before { flex-shrink: 0; }
+}
 .caixa-convidar > button.link { align-self: flex-start; }
 .convidar-lista { max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
 .lista-amigos.convidar-lista { max-height: none; overflow: visible; }
@@ -3451,12 +3555,13 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 
 /* ---------- sala de espera ---------- */
 /* o código manda na tela: é o que se lê em voz alta para os outros */
-.caixa-sala-espera .podio-topo { position: relative; padding-bottom: 32px; }
+.caixa-sala-espera { --topo: 24px; --pe-topo: 32px; --mesa: 32px; --folha: 12px; --linha-sala: 52px; --codigo: min(72px, 18vw); --ar-codigo: 12px; --ficha-sala: 36px; }
+.caixa-sala-espera .podio-topo { position: relative; padding-block: calc(var(--topo) + env(safe-area-inset-top)) var(--pe-topo); }
 .fim-de-jogo .caixa-sala-espera h2 { font-size: var(--t2); }
-.codigo-sala { margin: 8px 0 12px; }
+.codigo-sala { margin: calc(var(--ar-codigo) - 4px) 0 max(11px, var(--ar-codigo)); } /* (embaixo, livre do contorno do número) */
 #sala-espera-codigo {
   color: var(--foco);
-  font: 400 min(72px, 18vw)/1.1 var(--letra-titulo);
+  font: 400 var(--codigo)/1.1 var(--letra-titulo);
   letter-spacing: 4px;
   text-shadow: 6px 0px 0 var(--tinta), 5.5px 2.3px 0 var(--tinta), 4.2px 4.2px 0 var(--tinta), 2.3px 5.5px 0 var(--tinta), 0px 6px 0 var(--tinta), -2.3px 5.5px 0 var(--tinta), -4.2px 4.2px 0 var(--tinta), -5.5px 2.3px 0 var(--tinta), -6px 0px 0 var(--tinta), -5.5px -2.3px 0 var(--tinta), -4.2px -4.2px 0 var(--tinta), -2.3px -5.5px 0 var(--tinta), 0px -6px 0 var(--tinta), 2.3px -5.5px 0 var(--tinta), 4.2px -4.2px 0 var(--tinta), 5.5px -2.3px 0 var(--tinta), 6px 5px 0 var(--tinta), 5.5px 7.3px 0 var(--tinta), 4.2px 9.2px 0 var(--tinta), 2.3px 10.5px 0 var(--tinta), 0px 11px 0 var(--tinta), -2.3px 10.5px 0 var(--tinta), -4.2px 9.2px 0 var(--tinta), -5.5px 7.3px 0 var(--tinta), -6px 5px 0 var(--tinta), -5.5px 2.7px 0 var(--tinta), -4.2px .8px 0 var(--tinta), -2.3px -.5px 0 var(--tinta), 0px -1px 0 var(--tinta), 2.3px -.5px 0 var(--tinta), 4.2px .8px 0 var(--tinta), 5.5px 2.7px 0 var(--tinta), 6px 10px 0 var(--tinta), 5.5px 12.3px 0 var(--tinta), 4.2px 14.2px 0 var(--tinta), 2.3px 15.5px 0 var(--tinta), 0px 16px 0 var(--tinta), -2.3px 15.5px 0 var(--tinta), -4.2px 14.2px 0 var(--tinta), -5.5px 12.3px 0 var(--tinta), -6px 10px 0 var(--tinta), -5.5px 7.7px 0 var(--tinta), -4.2px 5.8px 0 var(--tinta), -2.3px 4.5px 0 var(--tinta), 0px 4px 0 var(--tinta), 2.3px 4.5px 0 var(--tinta), 4.2px 5.8px 0 var(--tinta), 5.5px 7.7px 0 var(--tinta);
   user-select: all;
@@ -3468,17 +3573,58 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 /* ele espera junto, por trás da mesa */
 .sala-cara { position: absolute; right: var(--lado); bottom: -28px; width: 104px; height: 104px; }
 .sala-cara .logo-dado { display: block; width: 100%; height: 100%; }
-.caixa-sala-espera .fim-mesa { padding-top: 32px; }
+.caixa-sala-espera .fim-mesa { padding-top: var(--mesa); }
+.caixa-sala-espera .folha { padding-block: var(--folha); }
 .sala-espera-rotulo { padding: 4px 0; font: 400 var(--t4)/1.1 var(--letra-titulo); }
-.sala-espera-jogadores > li { min-height: 52px; }
+.sala-espera-jogadores > li { min-height: var(--linha-sala); padding-block: calc((var(--linha-sala) - var(--ficha-sala) - 2px) / 2); } /* (2px: o risco) */
+.caixa-sala-espera .jogador-sala .avatar { width: var(--ficha-sala); height: var(--ficha-sala); }
 .sala-espera-jogadores small { flex: none; font-size: var(--t5); color: var(--texto-suave); }
 .sala-espera-jogadores .no-final { color: var(--texto); font-weight: 900; }
 .sala-espera-jogadores li.fora .jogador-sala { opacity: 0.5; }
 .sala-espera-jogadores li.fora small { color: var(--perigo); font-weight: 900; }
-.sala-espera-dica { margin-top: 12px; color: var(--creme); }
+.sala-espera-dica { margin-top: max(8px, var(--folha)); color: var(--creme); }
 .caixa-sala-espera .podio-botoes .fim-acoes { margin-top: 12px; }
 .caixa-sala-espera #sala-espera-sem-eles { margin-top: 0; }
 .caixa-sala-espera .podio-botoes button.link { display: block; margin: 8px 0 0 -4px; padding-bottom: 0; color: var(--creme); }
+/* cabe inteira, sem um restinho para rolar: com mais gente, ou na tela baixa, o que encolhe é o ar
+   e, por último, o código */
+@media (max-height: 960px) {
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(6)) { --topo: 12px; --linha-sala: 46px; }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(7)) { --pe-topo: 24px; --mesa: 24px; --folha: 8px; --linha-sala: 40px; --codigo: min(56px, 14vw); }
+}
+@media (max-height: 930px) {
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(4)) { --topo: 16px; --mesa: 24px; --folha: 8px; --linha-sala: 48px; }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(5)) { --topo: 12px; --mesa: 20px; --folha: 4px; --linha-sala: 44px; --codigo: min(56px, 14vw); }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(6)) { --topo: 8px; --pe-topo: 24px; --linha-sala: 40px; }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(7)) { --mesa: 16px; --linha-sala: 36px; --codigo: min(44px, 11vw); --ficha-sala: 32px; }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(8)) { --topo: 4px; --mesa: 12px; --linha-sala: 34px; --ar-codigo: 4px; }
+}
+@media (max-height: 830px) {
+  .caixa-sala-espera { --topo: 16px; --mesa: 24px; --folha: 8px; --linha-sala: 48px; }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(4)) { --topo: 12px; --mesa: 20px; --linha-sala: 44px; --codigo: min(56px, 14vw); }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(5)) { --topo: 8px; --pe-topo: 24px; --linha-sala: 42px; }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(6)) { --mesa: 16px; --linha-sala: 38px; --codigo: min(44px, 11vw); --ar-codigo: 4px; }
+  .caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(7)) { --mesa: 12px; --linha-sala: 34px; --codigo: min(36px, 9vw); --ficha-sala: 32px; }
+}
+@media (max-height: 720px) {
+  .caixa-sala-espera.caixa-sala-espera:has(.sala-espera-jogadores) { --topo: 12px; --pe-topo: 24px; --mesa: 20px; --folha: 4px; --linha-sala: 44px; --codigo: min(48px, 12vw); }
+  .caixa-sala-espera.caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(4)) { --topo: 8px; --linha-sala: 38px; --codigo: min(40px, 10vw); }
+  .caixa-sala-espera.caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(5)) { --topo: 4px; --mesa: 16px; --linha-sala: 34px; --codigo: min(36px, 9vw); --ar-codigo: 4px; --ficha-sala: 32px; }
+  .caixa-sala-espera.caixa-sala-espera:has(.sala-espera-jogadores > :nth-child(6)) { --mesa: 12px; }
+}
+/* partida pausada com a letra maior: tem uma linha e um botão a mais, e o texto ocupa mais */
+@media (max-height: 930px) and (min-height: 721px) {
+  :root[data-letra="grande"] .caixa-sala-espera:has(li.fora) { --topo: 12px; --pe-topo: 24px; --mesa: 20px; }
+  :root[data-letra="grande"] .caixa-sala-espera:has(li.fora):has(li:nth-child(4)) { --topo: 8px; --mesa: 16px; --folha: 4px; --linha-sala: 42px; --codigo: min(56px, 14vw); }
+  :root[data-letra="grande"] .caixa-sala-espera:has(li.fora):has(li:nth-child(5)) { --linha-sala: 38px; --codigo: min(44px, 11vw); }
+  :root[data-letra="grande"] .caixa-sala-espera:has(li.fora):has(li:nth-child(6)) { --linha-sala: 34px; --ficha-sala: 32px; }
+}
+@media (max-height: 830px) and (min-height: 721px) {
+  .caixa-sala-espera:has(li.fora):has(li:nth-child(5)) { --topo: 4px; --mesa: 16px; --linha-sala: 40px; --codigo: min(44px, 11vw); }
+  .caixa-sala-espera:has(li.fora):has(li:nth-child(6)) { --mesa: 12px; --linha-sala: 34px; --codigo: min(36px, 9vw); --ar-codigo: 4px; --ficha-sala: 32px; }
+  :root[data-letra="grande"] .caixa-sala-espera:has(li.fora):has(li:nth-child(4)) { --linha-sala: 38px; --codigo: min(40px, 10vw); }
+  :root[data-letra="grande"] .caixa-sala-espera:has(li.fora):has(li:nth-child(5)) { --topo: 4px; --mesa: 12px; --linha-sala: 34px; --ficha-sala: 32px; --ar-codigo: 4px; }
+}
 
 /* ---------- reações e mensagens subindo na tela ---------- */
 .reacoes-voando {
@@ -3660,7 +3806,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 /* 4: pergunta o nome (o campo fica na metade de cima, longe do teclado) */
 .bv-slide:nth-child(4) .bv-figura { flex: 0 1 190px; }
 .bv-slide:nth-child(4) .bv-mesa { flex: 1; }
-@media (max-height: 640px) {
+@media (max-height: 700px) { /* (cabe inteira também no Safari, com as barras dele) */
   .bv-slide h2 { padding-top: calc(44px + env(safe-area-inset-top)); }
   .bv-figura { min-height: 120px; flex-basis: 130px; }
   .bv-mesa { min-height: 0; padding-top: 28px; }
@@ -3721,7 +3867,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 .poleiro {
   position: absolute;
   left: max(84px, calc(80px + env(safe-area-inset-left)));
-  bottom: -54px;
+  bottom: calc(10px - var(--beirada));
   height: clamp(62px, 100cqh - 176px, 99px);
 }
 .boneco-de-neve.solto { display: block; height: 100%; min-height: 0; padding: 0; }
@@ -3787,7 +3933,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 .neve-da-tabela .neve-pousada { top: -12px; height: 26px; }
 .azevinho { position: absolute; top: -18px; left: -10px; width: 54px; height: 36px; overflow: visible; stroke: var(--tinta); }
 .azevinho.da-direita { left: auto; right: -10px; transform: scaleX(-1); }
-@media (max-height: 880px) { /* na sala, a faixa da vez encosta na tabela: a neve não sobe no texto dela */
+@media (max-height: 930px) { /* na sala, a faixa da vez encosta na tabela: a neve não sobe no texto dela */
   #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .neve-da-tabela .neve-pousada { top: -7px; height: 21px; }
   #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .azevinho { top: -10px; width: 42px; height: 28px; }
 }
