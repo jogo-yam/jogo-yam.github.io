@@ -68,6 +68,7 @@ São quatro tamanhos por tela, no máximo. Eles moram em `--t1` a `--t5`, no com
 - **Casa riscada**: rabisco de lápis. **Casa da vez**: dourada, com o lápis em cima.
 - **Jogador**: ficha na cor da mesa da pessoa, com a inicial ou a foto.
 - **Textura da mesa** (feltro, tecido, couro, madeira): risco escuro sobre a cor, nunca claro, para o texto por cima manter o contraste.
+- **Ícone do app** (`icone-lapis-*.png`): o personagem com o lápis sobre raios de feltro, com um contorno claro em volta. Na aba do navegador, que é minúscula, vai um rosto mais simples. Desenho novo pede nome de arquivo novo: o Chrome só troca o ícone de quem já instalou quando o endereço muda.
 - **Ícones**: traço de 2,8 com ponta redonda, na cor do texto. Sem quadradinho colorido atrás e sem emoji. Os emojis das reações da sala são conteúdo que a pessoa escolhe mandar.
 
 ## Layout

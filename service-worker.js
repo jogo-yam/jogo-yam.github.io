@@ -2,7 +2,7 @@
 // VERSAO do app.js, nos ?v= do index.html e na 1ª linha do familia.js, do dica.js e
 // do style.css (um teste confere). Sem isso, quem já tem o app continua com os
 // arquivos de antes.
-const CACHE_NAME = "yam-cache-v185";
+const CACHE_NAME = "yam-cache-v186";
 const versaoDaCopia = nome => Number(nome.replace("yam-cache-v", ""));
 const VERSAO = versaoDaCopia(CACHE_NAME);
 const PAGINA = "./index.html";
@@ -14,11 +14,11 @@ const FILES_TO_CACHE = [
   "./app.js",
   "./familia.js",
   "./manifest.json",
-  "./icone-mesa-192.png",
-  "./icone-mesa-512.png",
-  "./icone-mesa-maskable-512.png",
-  "./icone-mesa-apple-180.png",
-  "./icone-mesa-32.png",
+  "./icone-lapis-192.png",
+  "./icone-lapis-512.png",
+  "./icone-lapis-maskable-512.png",
+  "./icone-lapis-apple-180.png",
+  "./icone-lapis-32.png",
   "./fontes/nunito.woff2",
   "./fontes/titan-one.woff2",
   "./sons/palmas.mp3",
@@ -91,7 +91,7 @@ self.addEventListener("push", event => {
   const daVez = !dados.tipo && (!dados.titulo || dados.titulo === "Sua vez no YAM!");
   event.waitUntil(self.registration.showNotification(dados.titulo || "Sua vez no YAM!", {
     body: dados.texto ? (daVez ? `${dados.texto}\nAgora é a sua vez.` : dados.texto) : "Toque para jogar.",
-    icon: "icone-mesa-192.png",
+    icon: "icone-lapis-192.png",
     tag: dados.tipo === "amizade" ? `amizade-${dados.de || ""}` // um aviso por pessoa
       : dados.tipo === "desafio" ? `desafio-${dados.codigo || ""}`
       : `${dados.tipo === "convite" ? "convite" : "vez"}-${dados.codigo || ""}`, // um aviso por sala: o novo substitui o antigo
