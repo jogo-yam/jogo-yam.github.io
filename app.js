@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 191;
+const VERSAO = 192;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2577,7 +2577,7 @@ function mostrarTela(id) {
   if (id !== "tela-jogo") sairDoModoMarcar();
   if (id === "tela-inicio" || id === "tela-jogo") telaPrincipal = id;
   if (id === "tela-inicio") atualizarInicio();
-  document.body.dataset.tela = id; // (o fundo: a parede no início e no alto da partida, o feltro nas outras)
+  document.body.dataset.tela = id; // (o fundo: a parede no início e na partida, o feltro nas outras)
   const antes = telas.find(t => !document.getElementById(t).hidden);
   telas.forEach(t => {
     const el = document.getElementById(t);
