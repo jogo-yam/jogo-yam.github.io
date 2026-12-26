@@ -1,4 +1,4 @@
-/* YAM v190 */
+/* YAM v191 */
 /* O desenho do app: feltro, papel, lápis, fichas e um dado com cara de gente.
    As regras (cores, letras, espaço, cantos, movimento) estão no DESIGN.md. */
 
@@ -41,6 +41,7 @@
   /* madeira da mesa, do menu e da bandeja dos dados */
   --madeira: #7a4a24;
   --madeira-clara: #8a5430;
+  --madeira-suave: #f0dcc8;   /* texto menor em cima da madeira */
   --veio: #5c3417;
   --veios: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='390' height='80' fill='none' stroke='%235c3417' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M15.4 5q45.4 -1.1 90.9 0M103.2 13.1q82.9 -1.4 165.8 0M116.6 21.9q75 3 150 0M79.4 32q39.9 1.7 79.8 0M71.1 39q74.5 -2.1 148.9 0M105.8 45.4q59.9 .9 119.7 0M68.8 53.5q36.9 -.9 73.8 0M119 61.1q38 1.1 76.1 0M78.6 69.6q87.7 -1.4 175.3 0'/%3E%3C/svg%3E");
 
@@ -519,6 +520,10 @@ body[data-tela="tela-inicio"] {
   background: var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
 }
 
+/* na partida, a parede vai até a beirada da mesa (.cabecalho-jogo) e o feltro começa ali. Aqui é só
+   o alto da tela: assim ele não pisca na cor da mesa enquanto a partida entra */
+body[data-tela="tela-jogo"] { background-image: linear-gradient(var(--fundo) calc(var(--beira-c) + 20px), transparent 0), var(--textura-mesa); }
+
 section {
   height: 100%;
   display: flex;
@@ -692,7 +697,8 @@ button:disabled:active,
   box-shadow: none;
   transform: none;
 }
-:is(.acoes-jogo, #acoes-partida, .caixa-dados, .podio-botoes, .adicionar-amigo) button:disabled { color: var(--destaque-suave); } /* (no feltro) */
+:is(#acoes-partida, .caixa-dados, .podio-botoes, .adicionar-amigo) button:disabled { color: var(--destaque-suave); } /* (no feltro) */
+.acoes-jogo button:disabled { color: var(--madeira-suave); }
 button:is(.link, .solto):disabled { border: none; }
 
 ::selection { background: var(--foco); color: var(--foco-texto); }
@@ -802,7 +808,7 @@ input::-webkit-inner-spin-button {
       z-index: 2147483647;
       pointer-events: none;
     }
-    body[data-tela="tela-inicio"] .faixa-topo-ios { background-color: var(--fundo); }
+    body:is([data-tela="tela-inicio"], [data-tela="tela-jogo"]) .faixa-topo-ios { background-color: var(--fundo); }
     body:has(> :is(.fim-de-jogo, .boas-vindas):not([hidden])) .faixa-topo-ios { background-color: var(--fundo); }
   }
 }
@@ -1304,16 +1310,46 @@ body[data-tela="tela-inicio"] { padding: 0; }
 }
 
 /* ---------- partida ---------- */
-/* A folha de pontos manda na tela: ela ocupa tudo que sobra entre o topo e os botões. */
+/* A folha de pontos manda na tela: ela ocupa tudo que sobra entre o topo e os botões.
+   Em volta dela, a mesma mesa do início: a parede no alto, a beirada de madeira, o feltro e,
+   embaixo dos botões, a madeira. A cor da pessoa fica no feltro, no cabeçalho e no total da
+   folha: se ela pintasse a tela toda, a folha sumia no meio. */
 
-/* topo: escrito direto no feltro, sem caixinhas */
+/* topo: escrito direto na parede, sem caixinhas */
 .cabecalho-jogo {
+  --beirada-jogo: 11px; /* a grossura da madeira, no vão entre o topo e o que vem embaixo */
+  position: relative;
   display: flex;
   align-items: center;
   max-width: 700px;
   height: 40px;
-  margin: -4px auto 8px;
-  color: var(--creme);
+  margin: -8px auto 12px;
+  color: var(--texto);
+}
+/* a parede e a beirada: de um lado ao outro, e para cima até sair da tela (para baixo não
+   passa nada, senão a tela ganhava uma folga para rolar) */
+.cabecalho-jogo::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  bottom: -11px;
+  left: calc(50% - 50vw);
+  width: 100vw;
+  height: calc(var(--beira-c) + 64px);
+  border-bottom: 3px solid var(--tinta);
+  background:
+    linear-gradient(var(--tinta), var(--tinta)) 0 100% / 100% calc(var(--beirada-jogo) + 3px) no-repeat,
+    var(--fundo) repeating-radial-gradient(circle at calc(50vw - min(50vw - var(--beira-e), 350px) + 58px) calc(100% - 28px), var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
+}
+.cabecalho-jogo::after { /* a madeira da beirada */
+  content: "";
+  position: absolute;
+  z-index: -1;
+  bottom: -8px;
+  left: calc(50% - 50vw);
+  width: 100vw;
+  height: var(--beirada-jogo);
+  background: var(--veios) 30% 0, var(--madeira-clara);
 }
 .cabecalho-jogo h1 { flex: 1; min-width: 0; margin-left: -8px; }
 .cabecalho-jogo button {
@@ -1322,7 +1358,7 @@ body[data-tela="tela-inicio"] { padding: 0; }
   align-items: center;
   min-height: 44px;
   padding: 0 8px;
-  color: var(--creme);
+  color: var(--texto);
   white-space: nowrap;
 }
 .cabecalho-jogo .botao-icone { width: 40px; justify-content: center; padding: 0; }
@@ -1594,6 +1630,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
 
 /* ---------- botões de baixo ---------- */
 .acoes.acoes-jogo {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 2fr;
   gap: 12px;
@@ -1601,6 +1638,24 @@ tbody tr td.proxima:focus-within::after { display: none; }
   max-width: 480px;
   margin: 12px auto 0;
   padding-bottom: 8px; /* o chão dos botões */
+}
+/* a madeira da mesa embaixo deles, até o fim da tela (a sombra cobre o pulinho da entrada) */
+.acoes-jogo::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -7px;
+  bottom: calc(-1 * var(--beira-b));
+  left: calc(50% - 50vw);
+  width: 100vw;
+  border-top: 4px solid var(--tinta);
+  background: var(--veios) 50% 0, var(--madeira);
+  box-shadow: 0 12px 0 var(--madeira);
+}
+/* tela muito alta: a folha para de crescer, e a madeira continua até embaixo */
+@media (min-height: 1000px) {
+  #tela-jogo > .tabela { flex-grow: 1000; }
+  .acoes.acoes-jogo { flex-grow: 1; align-content: start; }
 }
 .acoes-jogo button {
   position: relative;
@@ -1828,13 +1883,13 @@ tbody tr td.proxima:focus-within::after { display: none; }
 
 /* ---------- tela baixa (celular no navegador) ou com as barras da sala: a folha inteira ainda cabe ---------- */
 @media (max-height: 720px) {
-  .cabecalho-jogo { margin-bottom: 4px; }
+  .cabecalho-jogo { margin-top: -12px; }
   .total-geral td { height: calc(var(--altura) + 11px); }
   .acoes.acoes-jogo { margin-top: 8px; padding-bottom: 4px; }
   .acoes-jogo button { min-height: 44px; }
   .acoes-jogo #botao-desfazer { min-height: 40px; }
 }
-#tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .cabecalho-jogo { margin-bottom: 4px; }
+#tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .cabecalho-jogo { margin-top: -12px; }
 #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) :is(.familia-barra, .faixa-desafio, .barra-vez) { margin-bottom: 8px; }
 #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .total-geral td { height: calc(var(--altura) + 11px); }
 #tela-jogo:has(> .familia-barra:not([hidden]), > .faixa-desafio:not([hidden])) .acoes.acoes-jogo { margin-top: 8px; padding-bottom: 4px; }
@@ -1842,7 +1897,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
 /* com alguma barra à vista (sala, desafio, marcar), tudo se junta mais, para a folha inteira
    caber. Até 930px: nos iPhones, a hora e a barra de gestos tomam uns 100px dessa altura */
 @media (max-height: 930px) {
-  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .cabecalho-jogo { height: 36px; margin-bottom: 4px; }
+  #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .cabecalho-jogo { --beirada-jogo: 8px; height: 36px; margin-top: -12px; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) :is(.familia-barra, .faixa-desafio, .barra-vez) { margin-bottom: 4px; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .familia-barra { row-gap: 0; }
   #tela-jogo:has(> :is(.familia-barra, .faixa-desafio, .barra-marcar):not([hidden])) .barra-vez { padding-block: 0; }
@@ -3959,7 +4014,12 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 .luzes-lado.da-direita { left: auto; right: calc(50% - min(50%, 350px) - 6px); transform: scaleX(-1); }
 .luzes-lado i { position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='184' viewBox='0 0 16 184' stroke='%232a1d0e' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'%3E%3Cg transform='translate(8 61) rotate(-10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3Cg transform='translate(8 153) rotate(-10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3C/svg%3E") repeat-y; }
 .luzes-lado i + i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='184' viewBox='0 0 16 184' stroke='%232a1d0e' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'%3E%3Cg transform='translate(8 15) rotate(10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3Cg transform='translate(8 107) rotate(10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3C/svg%3E"); opacity: 0; }
-:root[data-natal] .cabecalho-jogo .logo-dado { width: 34px; height: 34px; margin-top: 8px; } /* (o gorro cabe na tela) */
+:root[data-natal] .cabecalho-jogo .logo-dado { /* (o gorro cabe na tela, também no celular sem recorte no alto) */
+  --cabeca: clamp(28px, 28px + env(safe-area-inset-top), 34px);
+  width: var(--cabeca);
+  height: var(--cabeca);
+  margin-top: calc(42px - var(--cabeca));
+}
 :root[data-natal] .estado-vazio .logo-dado { margin-top: 56px; }
 :root[data-natal] .aviso-cara { margin-top: 48px !important; }
 .neve-da-tabela {
@@ -4042,7 +4102,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
   .aviso-cara .logo-dado:has([href="#cara-feliz"]) { animation: balanca 0.5s ease-in-out infinite alternate; } /* (carregando) */
 
   /* entrando na partida: a folha é jogada na mesa e os botões sobem */
-  #tela-jogo:not(.entra-da-direita, .entra-da-esquerda) > .cabecalho-jogo { animation: desce-topo 0.36s both; }
+  #tela-jogo:not(.entra-da-direita, .entra-da-esquerda) > .cabecalho-jogo > * { animation: desce-topo 0.36s backwards; }
   #tela-jogo:not(.entra-da-direita, .entra-da-esquerda) > .tabela { animation: folha-entra 0.45s cubic-bezier(0.3, 0.6, 0.4, 1) backwards; }
   #tela-jogo:not(.entra-da-direita, .entra-da-esquerda) > .acoes-jogo { animation: sobe 0.42s 0.12s backwards; }
 

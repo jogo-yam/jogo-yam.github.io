@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 190;
+const VERSAO = 191;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2577,7 +2577,7 @@ function mostrarTela(id) {
   if (id !== "tela-jogo") sairDoModoMarcar();
   if (id === "tela-inicio" || id === "tela-jogo") telaPrincipal = id;
   if (id === "tela-inicio") atualizarInicio();
-  document.body.dataset.tela = id; // (o fundo: a parede no início, o feltro nas outras)
+  document.body.dataset.tela = id; // (o fundo: a parede no início e no alto da partida, o feltro nas outras)
   const antes = telas.find(t => !document.getElementById(t).hidden);
   telas.forEach(t => {
     const el = document.getElementById(t);
@@ -3951,10 +3951,10 @@ function atualizarBotaoTema() {
   pintarBarra();
 }
 
-// A barra do celular tem a cor do topo da tela: a parede no início e nas telas
-// cheias (boas-vindas, espera, fim e pódio), o feltro da mesa nas outras.
+// A barra do celular tem a cor do topo da tela: a parede no início, na partida e nas
+// telas cheias (boas-vindas, espera, fim e pódio), o feltro da mesa nas outras.
 function pintarBarra() {
-  const naParede = document.body.dataset.tela === "tela-inicio"
+  const naParede = ["tela-inicio", "tela-jogo"].includes(document.body.dataset.tela)
     || [...document.querySelectorAll(".fim-de-jogo, .boas-vindas")].some(el => !el.hidden);
   const feltro = !naParede && typeof getComputedStyle === "function"
     && getComputedStyle(document.documentElement).getPropertyValue("--destaque").trim();
