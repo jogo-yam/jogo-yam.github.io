@@ -85,7 +85,7 @@ São quatro tamanhos por tela, no máximo. Eles moram em `--t1` a `--t5`, no com
 - **Teclado aberto**: ele cobre quase metade da tela. A janela de digitar pede só o que falta, o "próximo" leva ao campo seguinte, e o código completo já leva ao botão, para o teclado fechar e o botão aparecer.
 - **Contorno de foco** é de quem usa o teclado do computador: com o dedo ele não aparece. O campo e a casa em que se digita têm destaque próprio, que aparece sempre.
 - Lista e formulário têm vazio, carregando e erro desenhados, com frase de gente.
-- A barra de cima do celular acompanha a cor do alto da tela: parede no Início e no pódio, a borda de madeira na Partida, feltro nas outras.
+- A barra de cima do celular acompanha a cor do alto da tela: parede no Início e no pódio, a borda de madeira na Partida, feltro nas outras. No iPhone ela é uma faixa lisa pintada por cima do app: o fundo chega liso até ela e o desenho dele aparece aos poucos embaixo; nenhum desenho, contorno ou gorro encosta nela; e ela escurece junto com as janelas.
 - As imagens que o app compartilha, a de abertura do iPhone e a prévia do link usam as mesmas peças.
 
 ## Movimento

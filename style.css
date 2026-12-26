@@ -1,4 +1,4 @@
-/* YAM v193 */
+/* YAM v194 */
 /* O desenho do app: feltro, papel, lápis, fichas e um dado com cara de gente.
    As regras (cores, letras, espaço, cantos, movimento) estão no DESIGN.md. */
 
@@ -50,6 +50,7 @@
   --pinta: #2a1d0e;
 
   --veu: rgba(42, 29, 14, 0.6); /* atrás das janelas */
+  --veu-no-topo: #2a1d0e 60%; /* (o mesmo véu, para a faixa atrás da hora do iPhone) */
   --traco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='378' height='378' viewBox='0 0 126 126'%3E%3Cpath d='M23,6.3Q63,4 103,7.2Q119,7 119.4,23Q120.8,63 118.7,103Q119,119 103,119.2Q63,120.8 23,118.4Q7,119 6.6,103Q5.2,63 6.9,23Q7,7 23,6.3Z' fill='none' stroke='%232a1d0e' stroke-width='4.4' stroke-linejoin='round'/%3E%3C/svg%3E"); /* contorno desenhado à mão, para a borda das peças */
   --rabisco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 62 32' preserveAspectRatio='none'%3E%3Cpath d='M10 22 20 10 18 23 30 9 27 24 41 9 38 23 51 10 49 21' fill='none' stroke='%237a6748' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   color-scheme: light;
@@ -81,6 +82,7 @@
     --marfim: #fbf6e8;
     --marfim-sombra: #8f866f;
     --veu: rgba(8, 5, 2, 0.68);
+    --veu-no-topo: #080502 68%;
     --traco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='378' height='378' viewBox='0 0 126 126'%3E%3Cpath d='M23,6.3Q63,4 103,7.2Q119,7 119.4,23Q120.8,63 118.7,103Q119,119 103,119.2Q63,120.8 23,118.4Q7,119 6.6,103Q5.2,63 6.9,23Q7,7 23,6.3Z' fill='none' stroke='%230f0a05' stroke-width='4.4' stroke-linejoin='round'/%3E%3C/svg%3E");
     --rabisco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 62 32' preserveAspectRatio='none'%3E%3Cpath d='M10 22 20 10 18 23 30 9 27 24 41 9 38 23 51 10 49 21' fill='none' stroke='%23b3a182' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     --halo: inline;            /* o contorno claro do personagem */
@@ -113,6 +115,7 @@
   --marfim: #fbf6e8;
   --marfim-sombra: #8f866f;
   --veu: rgba(8, 5, 2, 0.68);
+  --veu-no-topo: #080502 68%;
   --traco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='378' height='378' viewBox='0 0 126 126'%3E%3Cpath d='M23,6.3Q63,4 103,7.2Q119,7 119.4,23Q120.8,63 118.7,103Q119,119 103,119.2Q63,120.8 23,118.4Q7,119 6.6,103Q5.2,63 6.9,23Q7,7 23,6.3Z' fill='none' stroke='%230f0a05' stroke-width='4.4' stroke-linejoin='round'/%3E%3C/svg%3E");
   --rabisco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 62 32' preserveAspectRatio='none'%3E%3Cpath d='M10 22 20 10 18 23 30 9 27 24 41 9 38 23 51 10 49 21' fill='none' stroke='%23b3a182' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --halo: inline;            /* o contorno claro do personagem */
@@ -487,6 +490,21 @@ html {
   overscroll-behavior: none;
 }
 
+/* Atrás da hora, o iPhone pinta uma faixa lisa por cima do app (ver "topo nítido no iPhone").
+   Para ela não parecer um recorte, o fundo chega liso até ali (--topo) e o desenho dele aparece
+   aos poucos, logo abaixo. Sem recorte na tela, este degradê não existe. */
+body,
+.fim-de-jogo,
+.boas-vindas {
+  --topo-liso: linear-gradient(var(--topo) env(safe-area-inset-top), transparent calc(env(safe-area-inset-top) * 2.5));
+}
+body { --topo: var(--destaque); }
+body[data-tela="tela-inicio"] { --topo: var(--fundo); }
+body[data-tela="tela-jogo"] { --topo: var(--madeira-clara); }
+.fim-de-jogo,
+.boas-vindas { --topo: var(--fundo); }
+body:has(> :is(.fim-de-jogo, .boas-vindas):not([hidden])) { --topo: var(--fundo); }
+
 /* A página não rola: só a tabela (ou a lista) rola por dentro. Assim nada passa por
    trás da hora e da bateria do iPhone, e os botões ficam sempre à vista. */
 body {
@@ -498,7 +516,7 @@ body {
   font: 700 var(--t4)/1.35 var(--letra);
   font-variant-numeric: tabular-nums; /* totais e colunas não "dançam" */
   background-color: var(--destaque);
-  background-image: var(--textura-mesa);
+  background-image: var(--topo-liso), var(--textura-mesa);
   color: var(--texto);
   -webkit-tap-highlight-color: transparent;
   /* segurar o dedo não marca palavra nem abre o menu de copiar do celular */
@@ -516,21 +534,21 @@ input, textarea, .para-copiar {
 img { -webkit-user-drag: none; }
 /* no início, a parede (a mesa começa no meio da tela) */
 body[data-tela="tela-inicio"] {
-  background: var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
+  background: var(--topo-liso), var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
 }
 
 /* na partida, a mesa de jogo vista de cima: a borda de madeira em volta da tela e, dentro dela,
-   o feltro. Com recorte ou barra de gestos, a madeira passa por baixo deles e o feltro começa depois */
+   o feltro. Com recorte ou barra de gestos, a madeira passa por baixo deles e o feltro começa depois (a linha de cima, inteira, logo abaixo da hora) */
 body[data-tela="tela-jogo"] {
   position: relative;
-  background: var(--veios) 0 4px, var(--madeira-clara);
+  background: var(--topo-liso), var(--veios) 0 4px, var(--madeira-clara);
 }
 body[data-tela="tela-jogo"]::before {
   content: "";
   position: absolute;
   z-index: -1;
   --larga: min(44px, 50vw - 386px); /* (em tela larga, a madeira dos lados engrossa) */
-  inset: max(5px, var(--beira-c) - 14px) max(4px, var(--beira-d) - 14px, var(--larga)) max(4px, var(--beira-b) - 12px) max(4px, var(--beira-e) - 14px, var(--larga));
+  inset: max(5px, env(safe-area-inset-top) + 1px) max(4px, var(--beira-d) - 14px, var(--larga)) max(4px, var(--beira-b) - 12px) max(4px, var(--beira-e) - 14px, var(--larga));
   border: 3px solid var(--tinta);
   border-radius: 24px;
   background: var(--textura-mesa), var(--destaque);
@@ -813,15 +831,15 @@ input::-webkit-inner-spin-button {
       left: 0;
       right: 0;
       height: max(12px, env(safe-area-inset-top));
-      background-color: var(--destaque);
+      background-color: var(--topo);
       -webkit-background-clip: text;
       background-clip: text;
       z-index: 2147483647;
       pointer-events: none;
     }
-    body[data-tela="tela-inicio"] .faixa-topo-ios { background-color: var(--fundo); }
-    body[data-tela="tela-jogo"] .faixa-topo-ios { background-color: var(--madeira-clara); }
-    body:has(> :is(.fim-de-jogo, .boas-vindas):not([hidden])) .faixa-topo-ios { background-color: var(--fundo); }
+    /* com uma janela aberta, ela escurece junto com o resto da tela */
+    body:has(> .janela:not([hidden])) .faixa-topo-ios { background-color: color-mix(in srgb, var(--veu-no-topo), var(--topo)); }
+    body:has(> #janela-dados:not([hidden])) .faixa-topo-ios { --veu-no-topo: var(--tinta) 48%; } /* (o véu dela é mais claro, para a tabela continuar à vista) */
   }
 }
 
@@ -1350,6 +1368,7 @@ body[data-tela="tela-inicio"] { padding: 0; }
 .seta-inicio { width: 24px; height: 24px; }
 .logo-inicio.logo-inicio { gap: 4px; font: 400 var(--t3)/1 var(--letra-titulo); }
 .seta-inicio { margin: 0; }
+.cabecalho-jogo .logo-dado { margin-top: 4px; } /* (no meio da linha, e inteiro abaixo da borda da mesa) */
 
 /* ---------- a folha ---------- */
 
@@ -1391,7 +1410,7 @@ th, td {
 }
 th:last-child, td:last-child { border-right: none; }
 
-.tabela > table { background: var(--superficie); }
+.tabela > table { background: linear-gradient(var(--tinta) 20px, var(--superficie) 0 calc(100% - 20px), var(--tinta) 0); /* (papel, menos nos cantos: ali ele aparecia num risquinho em volta das tiras escuras) */ }
 
 /* nome das jogadas: em celular estreito vai para a letra de apoio, senão o maior não cabe */
 @media (max-width: 385px) { table { --nome-jogada: var(--t5); } }
@@ -2154,6 +2173,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
 @media (pointer: coarse) {
   #tela-jogo > :is(.tabela, .neve-da-tabela, .luzes-lado) { transition: translate 0.25s ease-out; }
   #tela-jogo:has(~ #janela-dados:not([hidden])) > :is(.tabela, .neve-da-tabela, .luzes-lado) { translate: 0 calc(-1 * var(--sobe, 0px)); }
+  #tela-jogo:has(~ #janela-dados:not([hidden])) > .neve-da-tabela { translate: 0 min(0px, 3px - var(--sobe, 0px)); } /* (a neve não encosta na hora) */
 }
 
 /* ---------- dados ---------- */
@@ -2343,7 +2363,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
 /* a sua vez chegou: a borda da tela acende */
 .alerta-vez {
   position: fixed;
-  inset: 0;
+  inset: env(safe-area-inset-top) 0 0; /* (a faixa da hora cobria a borda de cima) */
   z-index: 26;
   border: 8px solid var(--foco);
   pointer-events: none;
@@ -2401,7 +2421,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
   border: none;
   border-image: none;
   border-radius: 0;
-  background: none;
+  background: var(--topo-liso);
   box-shadow: none;
 }
 
@@ -3792,7 +3812,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
   z-index: 40;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  background: var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
+  background: var(--topo-liso), var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
 }
 .bv-caixa {
   --lado: max(20px, env(safe-area-inset-right), env(safe-area-inset-left), calc((100vw - 480px) / 2));
@@ -3981,7 +4001,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 .luzes-lado.da-direita { left: auto; right: calc(50% - min(50%, 350px) - 6px); transform: scaleX(-1); }
 .luzes-lado i { position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='184' viewBox='0 0 16 184' stroke='%232a1d0e' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'%3E%3Cg transform='translate(8 61) rotate(-10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3Cg transform='translate(8 153) rotate(-10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3C/svg%3E") repeat-y; }
 .luzes-lado i + i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='184' viewBox='0 0 16 184' stroke='%232a1d0e' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'%3E%3Cg transform='translate(8 15) rotate(10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3Cg transform='translate(8 107) rotate(10)'%3E%3Cpath d='M0,3C6,5 6,12 0,17-6,12-6,5 0,3Z' fill='%232a1d0e' fill-opacity='.45' stroke='none'/%3E%3C/g%3E%3C/svg%3E"); opacity: 0; }
-:root[data-natal] .cabecalho-jogo .logo-dado { width: 34px; height: 34px; margin-top: 8px; } /* (o gorro cabe na tela) */
+:root[data-natal] .cabecalho-jogo .logo-dado { align-self: flex-start; width: 30px; height: 30px; margin-top: 13px; } /* (o gorro cabe inteiro abaixo da borda da mesa) */
 :root[data-natal] .estado-vazio .logo-dado { margin-top: 56px; }
 :root[data-natal] .aviso-cara { margin-top: 48px !important; }
 .neve-da-tabela {
