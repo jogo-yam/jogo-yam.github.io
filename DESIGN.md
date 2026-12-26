@@ -12,12 +12,12 @@ São quatro. Nenhuma outra entra em botão, texto, fundo ou borda.
 |---|---|---|---|
 | Fundo | papel | `#FFFAF0` | a folha de pontos, os cartões, as janelas e o texto em cima do feltro |
 | Texto | tinta | `#2A1D0E` | todo o texto em cima do papel, o contorno e o "chão" de tudo que é desenhado, o cabeçalho da folha e a tira do total |
-| Secundária | feltro | `#1F6B47` | a mesa e, na folha de pontos, a coluna com o nome das jogadas |
+| Secundária | feltro | `#1F6B47` | a mesa |
 | Destaque | dourado | `#F2B53A` | o botão principal, o que está ativo e o número que importa na tela |
 
 - O feltro segue a cor de mesa que a pessoa escolheu em Mais. As outras três não mudam.
-- Na Partida, essa cor (e a textura) fica num lugar só: a coluna dos nomes. O fundo é parede, os números ficam no papel, e o cabeçalho e o total são de tinta. Se ela for também para o fundo, a tela inteira vira uma cor só e a folha some no meio.
-- Os tons de apoio saem do papel e da tinta: parede, linha da tabela, linhas de total e texto secundário. Eles são neutros.
+- A cor é da mesa, não da folha. A folha de pontos é só papel e tinta: cabeçalho e total de tinta, o resto de papel. Se ela também tiver a cor da mesa, a tela inteira vira uma cor só e a folha some no meio.
+- Os tons de apoio saem do papel e da tinta: parede, linha da tabela, coluna dos nomes, linhas de total e texto secundário. Eles são neutros.
 - No tema escuro o papel vira `#2B251D`, a parede `#1D1813`, a tinta `#0F0A05` e o texto `#F1E7CF`. O dourado e o feltro continuam. O personagem e as fichas de pé ganham um contorno claro (`--contorno-claro`), para não sumir na parede.
 - Vermelho só em erro e em ação que apaga alguma coisa.
 - Objeto desenhado tem a cor dele: madeira da mesa, dados (a cor escolhida pela pessoa), fichas dos jogadores, lápis e enfeites de Natal.
@@ -75,7 +75,7 @@ São quatro tamanhos por tela, no máximo. Eles moram em `--t1` a `--t5`, no com
 ## Layout
 
 - Uma coisa manda em cada tela: o personagem e o botão no Início, a folha na Partida, o número grande nas outras.
-- **A Partida é a folha na parede com raios**, os mesmos das imagens de compartilhar, que se abrem de trás dela. O topo, os botões de baixo e os dados da sala são escritos direto na parede, sem faixa nem moldura em volta.
+- **A Partida acontece em cima da mesa**, vista de cima: a borda de madeira em volta da tela e o feltro dentro, com os cantos redondos. A madeira passa por baixo do recorte e da barra de gestos do celular. A mesa não some do fundo da Partida.
 - Texto alinhado à esquerda. O que importa ocupa cerca de 60% da largura.
 - Blocos se separam por espaço e por linha, não por uma pilha de cartões iguais.
 - Com os dados abertos, todas as casas jogáveis da tabela continuam à vista.
@@ -85,7 +85,7 @@ São quatro tamanhos por tela, no máximo. Eles moram em `--t1` a `--t5`, no com
 - **Teclado aberto**: ele cobre quase metade da tela. A janela de digitar pede só o que falta, o "próximo" leva ao campo seguinte, e o código completo já leva ao botão, para o teclado fechar e o botão aparecer.
 - **Contorno de foco** é de quem usa o teclado do computador: com o dedo ele não aparece. O campo e a casa em que se digita têm destaque próprio, que aparece sempre.
 - Lista e formulário têm vazio, carregando e erro desenhados, com frase de gente.
-- A barra de cima do celular acompanha a cor do alto da tela: parede no Início, na Partida e no pódio, mesa nas outras.
+- A barra de cima do celular acompanha a cor do alto da tela: parede no Início e no pódio, a borda de madeira na Partida, feltro nas outras.
 - As imagens que o app compartilha, a de abertura do iPhone e a prévia do link usam as mesmas peças.
 
 ## Movimento

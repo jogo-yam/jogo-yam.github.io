@@ -1,4 +1,4 @@
-/* YAM v192 */
+/* YAM v193 */
 /* O desenho do app: feltro, papel, lápis, fichas e um dado com cara de gente.
    As regras (cores, letras, espaço, cantos, movimento) estão no DESIGN.md. */
 
@@ -7,7 +7,7 @@
   /* as quatro do DESIGN.md */
   --superficie: #fffaf0;      /* papel: folha de pontos, cartões e janelas */
   --texto: #2a1d0e;
-  --destaque: #1f6b47;        /* feltro: a mesa e a coluna dos nomes na folha */
+  --destaque: #1f6b47;        /* feltro: a mesa */
   --foco: #f2b53a;            /* dourado: botão principal, o que está ativo, o número que importa */
 
   --tinta: #2a1d0e;           /* contorno e "chão" de tudo que é desenhado */
@@ -18,6 +18,7 @@
   --parede: #ecdfbf;          /* o desenho da parede */
   --texto-suave: #6d5b3d;
   --borda: #e3d4b0;           /* linhas da folha */
+  --nome: #fbf4e4;            /* coluna com o nome das jogadas */
   --calculado: #f3e6c6;       /* linhas de total (não se digita) */
   --grafite: #7a6748;         /* risco de lápis */
 
@@ -65,6 +66,7 @@
     --parede: #262019;
     --texto-suave: #b9a88a;
     --borda: #51472f;
+    --nome: #332c22;
     --calculado: #3d3528;
     --grafite: #b3a182;
     --destaque: #1f6b47;
@@ -96,6 +98,7 @@
   --parede: #262019;
   --texto-suave: #b9a88a;
   --borda: #51472f;
+  --nome: #332c22;
   --calculado: #3d3528;
   --grafite: #b3a182;
   --destaque: #1f6b47;
@@ -516,10 +519,21 @@ body[data-tela="tela-inicio"] {
   background: var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
 }
 
-/* na partida, a parede com raios, que se abrem atrás da folha (a mesma das imagens de
-   compartilhar). A cor da mesa não vem para cá: ela fica na folha */
+/* na partida, a mesa de jogo vista de cima: a borda de madeira em volta da tela e, dentro dela,
+   o feltro. Com recorte ou barra de gestos, a madeira passa por baixo deles e o feltro começa depois */
 body[data-tela="tela-jogo"] {
-  background: repeating-conic-gradient(from -6deg at 50% 60%, var(--parede) 0 11.9deg, var(--fundo) 12.1deg 23.9deg, var(--parede) 24deg);
+  position: relative;
+  background: var(--veios) 0 4px, var(--madeira-clara);
+}
+body[data-tela="tela-jogo"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  --larga: min(44px, 50vw - 386px); /* (em tela larga, a madeira dos lados engrossa) */
+  inset: max(5px, var(--beira-c) - 14px) max(4px, var(--beira-d) - 14px, var(--larga)) max(4px, var(--beira-b) - 12px) max(4px, var(--beira-e) - 14px, var(--larga));
+  border: 3px solid var(--tinta);
+  border-radius: 24px;
+  background: var(--textura-mesa), var(--destaque);
 }
 
 section {
@@ -695,7 +709,7 @@ button:disabled:active,
   box-shadow: none;
   transform: none;
 }
-:is(#acoes-partida, .caixa-dados, .podio-botoes, .adicionar-amigo) button:disabled { color: var(--destaque-suave); } /* (no feltro) */
+:is(.acoes-jogo, #acoes-partida, .caixa-dados, .podio-botoes, .adicionar-amigo) button:disabled { color: var(--destaque-suave); } /* (no feltro) */
 button:is(.link, .solto):disabled { border: none; }
 
 ::selection { background: var(--foco); color: var(--foco-texto); }
@@ -805,7 +819,8 @@ input::-webkit-inner-spin-button {
       z-index: 2147483647;
       pointer-events: none;
     }
-    body:is([data-tela="tela-inicio"], [data-tela="tela-jogo"]) .faixa-topo-ios { background-color: var(--fundo); }
+    body[data-tela="tela-inicio"] .faixa-topo-ios { background-color: var(--fundo); }
+    body[data-tela="tela-jogo"] .faixa-topo-ios { background-color: var(--madeira-clara); }
     body:has(> :is(.fim-de-jogo, .boas-vindas):not([hidden])) .faixa-topo-ios { background-color: var(--fundo); }
   }
 }
@@ -1308,17 +1323,17 @@ body[data-tela="tela-inicio"] { padding: 0; }
 
 /* ---------- partida ---------- */
 /* A folha de pontos manda na tela: ela ocupa tudo que sobra entre o topo e os botões.
-   A cor da pessoa fica numa parte só, a coluna dos nomes. O resto é papel e tinta: se a cor
-   for para o fundo e para o cabeçalho também, a tela inteira vira uma cor só. */
+   Ela é só papel e tinta: a cor da pessoa é da mesa. Se o cabeçalho e o total forem da mesma
+   cor do feltro, a tela inteira vira uma cor só e a folha some. */
 
-/* topo: escrito direto na parede, sem caixinhas */
+/* topo: escrito direto no feltro, sem caixinhas */
 .cabecalho-jogo {
   display: flex;
   align-items: center;
   max-width: 700px;
   height: 40px;
   margin: -4px auto 8px;
-  color: var(--texto);
+  color: var(--creme);
 }
 .cabecalho-jogo h1 { flex: 1; min-width: 0; margin-left: -8px; }
 .cabecalho-jogo button {
@@ -1327,7 +1342,7 @@ body[data-tela="tela-inicio"] { padding: 0; }
   align-items: center;
   min-height: 44px;
   padding: 0 8px;
-  color: var(--texto);
+  color: var(--creme);
   white-space: nowrap;
 }
 .cabecalho-jogo .botao-icone { width: 40px; justify-content: center; padding: 0; }
@@ -1376,10 +1391,7 @@ th, td {
 }
 th:last-child, td:last-child { border-right: none; }
 
-/* a coluna dos nomes é um pedaço da mesa da pessoa: a cor e a textura dela. O desenho fica na
-   tabela inteira, para a textura correr de uma linha à outra, e o papel cobre o resto (a emenda
-   cai no meio do traço de tinta que separa a coluna) */
-.tabela > table { background: linear-gradient(90deg, transparent calc(38% - 1.5px), var(--superficie) 0), var(--textura-mesa), var(--destaque); }
+.tabela > table { background: var(--superficie); }
 
 /* nome das jogadas: em celular estreito vai para a letra de apoio, senão o maior não cabe */
 @media (max-width: 385px) { table { --nome-jogada: var(--t5); } }
@@ -1391,12 +1403,7 @@ th:last-child, td:last-child { border-right: none; }
   text-align: left;
   white-space: nowrap;
 }
-.tabela tr > .mpb { border-right: 3px solid var(--tinta); }
-tbody td.mpb {
-  border-bottom-color: color-mix(in srgb, var(--destaque) 74%, #fff);
-  color: var(--destaque-texto);
-  cursor: pointer;
-}
+tbody td.mpb { background: var(--nome); cursor: pointer; }
 
 /* cabeçalho fixo ao rolar (dentro da moldura) */
 thead th {
@@ -1454,7 +1461,7 @@ tbody td > input:focus-visible {
 tr.total td,
 tr.total-forte td { background: var(--calculado); font: 400 var(--t3)/1 var(--letra-titulo); }
 tr.total td.mpb,
-tr.total-forte td.mpb { background: rgba(0, 0, 0, 0.26); font: 900 var(--nome-jogada, var(--t4))/1.2 var(--letra); }
+tr.total-forte td.mpb { font: 900 var(--nome-jogada, var(--t4))/1.2 var(--letra); }
 tr td.total-vazio { color: var(--texto-suave); }
 tr.fim-secao td { border-bottom: 3px solid var(--tinta); }
 tr.total td.bonus-ok { background: var(--foco); color: var(--foco-texto); }
@@ -1511,7 +1518,7 @@ tbody tr td.proxima:focus-within::after { display: none; }
   height: calc(var(--altura) + 14px);
   border: none;
   background: var(--tinta);
-  box-shadow: 0 8px 0 var(--tinta); /* (a primeira cobre a sobrinha de 1px embaixo no iPhone) */
+  box-shadow: 0 8px 0 var(--tinta); /* (cobre a sobrinha de 1px embaixo no iPhone) */
   color: var(--destaque-texto);
 }
 .total-geral td.mpb { font: 900 var(--nome-jogada, var(--t4))/1 var(--letra); }
@@ -1651,11 +1658,11 @@ tbody tr td.proxima:focus-within::after { display: none; }
   gap: 4px 8px;
   max-width: 700px;
   margin: 0 auto 8px;
-  color: var(--texto);
+  color: var(--creme);
 }
 .familia-info { flex: 1; min-width: 0; }
 .familia-info strong { font: 400 var(--t4)/1.1 var(--letra-titulo); white-space: nowrap; }
-.familia-status { flex: 1 0 100%; font-size: var(--t5); line-height: 1.2; letter-spacing: -0.2px; word-spacing: -1px; color: var(--texto-suave); }
+.familia-status { flex: 1 0 100%; font-size: var(--t5); line-height: 1.2; letter-spacing: -0.2px; word-spacing: -1px; color: var(--destaque-suave); }
 .familia-barra button {
   --chao: 3px;
   position: relative;
