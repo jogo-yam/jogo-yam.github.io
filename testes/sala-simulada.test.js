@@ -1280,7 +1280,8 @@ test("listas de amigos: com o dedo na tela, esperam para se refazer", async () =
   ana.familia("amizadesMudaram()"); // a Eva abriu o app bem nessa hora
   assert.ok(lista.children[0] === linha, "a linha ainda é a mesma, debaixo do dedo");
   tela.body.avisar("pointerup");
-  await assentar(20);
+  // (com a máquina ocupada, a lista pode demorar um pouco mais para se refazer: espera até 2 s)
+  for (let i = 0; i < 100 && lista.children[0] === linha; i++) await assentar(20);
   assert.ok(lista.children[0] !== linha, "refeita depois que o dedo saiu");
 });
 
@@ -1468,11 +1469,12 @@ test("conta com email: quem trocou de nome em outro aparelho entra com o email e
   comId(banco, ana, "jana");
   await ana.familia("sincronizarHistorico()");
   await ana.familia('cadastrarEmail("ana@exemplo.com", "senha-da-ana")');
-  // o app sincroniza sozinho logo depois de abrir: a troca só vem depois, senão cairia
-  // no meio e, conforme a velocidade da máquina, este aparelho regravaria o nome antigo
-  await assentar();
-  // (como o trocarNome faz noutro aparelho: a identidade, o nome novo e o perfil do cofre do histórico)
   const cofre = await ana.familia('cofreDe("jana", "1234-5678")');
+  // o app sincroniza sozinho logo depois de abrir: a troca só entra quando essa sincronização acaba
+  // (no meio dela, este aparelho regravaria o nome antigo). Esperar um tempo fixo não basta: com a
+  // máquina ocupada, ela começa atrasada.
+  do await assentar(10); while (!ana.familia("ultimaSincronizacao") || ana.familia("sincronizacao"));
+  // (como o trocarNome faz noutro aparelho: a identidade, o nome novo e o perfil do cofre do histórico)
   banco.gravar("uidAna", { "identidades/jana": { nome: "Ana Lu", chave: "ana lu" }, "usuarios/ana lu": { dono: "uidAna", nome: "Ana Lu", id: "jana" },
     [`historicos/${cofre}/perfil/nome`]: "Ana Lu", [`historicos/${cofre}/perfil/chave`]: "ana lu" });
   const outro = celular(banco, "uidOutro", "");

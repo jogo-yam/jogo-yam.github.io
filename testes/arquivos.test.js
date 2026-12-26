@@ -80,6 +80,20 @@ test("os sons gravados das reações existem e tocam sem internet", () => {
   }
 });
 
+test("a tela não amplia e o texto não se seleciona (só o que a pessoa digita)", () => {
+  const css = lerArquivo("style.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const viewport = html.match(/<meta name="viewport" content="([^"]+)"/)[1];
+  assert.match(viewport, /maximum-scale=1\.0, user-scalable=no/);
+  assert.match(css, /(^|\n)\* \{ touch-action: pan-x pan-y; \}/, "sem pinça e sem toque duplo, em tudo");
+  assert.doesNotMatch(css, /touch-action:[^;}]*(manipulation|pinch-zoom|auto)/, "nenhum canto do app volta a dar zoom");
+  for (const gesto of ["gesturestart", "gesturechange"]) assert.ok(appJs.includes(`"${gesto}"`), `${gesto} (a pinça do iPhone)`);
+
+  const regras = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => [m[1].trim(), m[2]]);
+  const comSelecao = valor => regras.filter(([, corpo]) => new RegExp(`(^|[;\\s])user-select:\\s*(${valor})\\s*;`).test(corpo)).map(([seletor]) => seletor);
+  assert.ok(comSelecao("none").includes("body"), "a página inteira sem seleção");
+  assert.deepEqual(comSelecao("text|all|auto|contain"), ["input, textarea, .para-copiar"], "seleção só onde se digita ou se copia à mão");
+});
+
 test("manifest.json é válido", () => {
   const manifest = JSON.parse(lerArquivo("manifest.json"));
   assert.ok(manifest.name);

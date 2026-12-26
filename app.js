@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 188;
+const VERSAO = 189;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -890,11 +890,13 @@ let respostaPendente = null;
 // outroComoBotao: o "outro" vira o segundo botão, do lado do principal (duas
 // escolhas do mesmo peso), e o "não" desce para o link de baixo.
 // semPrincipal: os botões ficam iguais (nenhum é "o" recomendado)
-function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = false, outro = null, outroComoBotao = false, semPrincipal = false }) {
+// copiar: o texto é para a pessoa copiar à mão (o resto do app não se seleciona)
+function perguntar({ titulo = "", texto = "", sim = "OK", nao = null, perigo = false, outro = null, outroComoBotao = false, semPrincipal = false, copiar = false }) {
   if (respostaPendente) respostaPendente(false); // só uma pergunta por vez
   document.getElementById("pergunta-titulo").textContent = titulo;
   document.getElementById("pergunta-titulo").hidden = !titulo;
   document.getElementById("pergunta-texto").textContent = texto;
+  document.getElementById("pergunta-texto").classList.toggle("para-copiar", copiar);
   const botaoSim = document.getElementById("pergunta-sim");
   botaoSim.textContent = sim;
   botaoSim.className = semPrincipal ? "" : perigo ? "perigo" : "principal";
@@ -928,7 +930,7 @@ function responder(valor) {
   if (respostaPendente) respostaPendente(valor);
 }
 
-const avisar = (texto, titulo = "") => perguntar({ titulo, texto });
+const avisar = (texto, titulo = "", copiar = false) => perguntar({ titulo, texto, copiar });
 const confirmar = (titulo, texto, sim = "Sim", perigo = false) =>
   perguntar({ titulo, texto, sim, nao: "Cancelar", perigo });
 
@@ -2106,7 +2108,7 @@ async function convidarJogadores() {
     ultimoAviso = Date.now();
     mostrarLegenda(["Link copiado", "Agora é só colar no WhatsApp."]);
   } catch {
-    avisar(LINK_CONVITE, "Copie o link do app");
+    avisar(LINK_CONVITE, "Copie o link do app", true);
   }
 }
 
@@ -3831,7 +3833,7 @@ async function copiarCodigo() {
     ultimoAviso = Date.now();
     mostrarLegenda(["Código copiado", "Guarde num lugar seguro, por exemplo mandando para você mesmo no WhatsApp."]);
   } catch {
-    avisar(texto, "Anote seu código");
+    avisar(texto, "Anote seu código", true);
   }
 }
 
@@ -5548,11 +5550,18 @@ function reagirNosDados(rolando) {
   if (yam && !rolando) reanimar(caixa, "pulando");
 }
 
-// ---------- sem zoom no toque duplo ----------
-// O CSS (touch-action) não basta em todo lugar, principalmente no iPhone: um
-// 2º toque rápido no mesmo ponto ainda dava zoom. Aqui esse 2º toque vira um
-// clique normal, sem zoom. Campos de digitar ficam de fora (não dão zoom: letra
-// de 16px ou mais), e arrastar ou usar dois dedos (rolar, ampliar) não muda nada.
+// ---------- sem zoom ----------
+// O CSS (touch-action) não basta em todo lugar, principalmente no iPhone, que
+// também não obedece ao user-scalable=no no Safari. Com dois dedos, ele avisa pelos
+// eventos "gesture…": barrados aqui, a tela não amplia nem encolhe. O recorte da
+// foto não usa esses eventos, e continua aproximando com dois dedos.
+for (const gesto of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(gesto, evento => evento.preventDefault(), { passive: false });
+}
+
+// Toque duplo: um 2º toque rápido no mesmo ponto ainda dava zoom. Aqui esse 2º
+// toque vira um clique normal, sem zoom. Campos de digitar ficam de fora (não dão
+// zoom: letra de 16px ou mais), e arrastar para rolar não muda nada.
 let ultimoToque = 0;
 let inicioDoToque = null;
 

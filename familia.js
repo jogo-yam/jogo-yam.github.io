@@ -1,4 +1,4 @@
-// YAM v188
+// YAM v189
 // Partida em família: cada um joga no próprio celular e os placares só
 // aparecem para todos quando o último jogador termina (pódio).
 // Usa Firebase (login anônimo, ou com email e senha ligados a ele, + Realtime Database).
@@ -1353,7 +1353,7 @@ async function compartilharCodigo() {
   try {
     if (navigator.share) { await navigator.share({ text: texto }); return; }
   } catch (e) { if (e && e.name === "AbortError") return; }
-  avisar(`Passe este código para os outros jogadores: ${codigo}`, "Código da sala");
+  avisar(`Passe este código para os outros jogadores: ${codigo}`, "Código da sala", true);
 }
 
 async function encerrarPartida() {

@@ -2,7 +2,7 @@
 // VERSAO do app.js, nos ?v= do index.html e na 1ª linha do familia.js, do dica.js e
 // do style.css (um teste confere). Sem isso, quem já tem o app continua com os
 // arquivos de antes.
-const CACHE_NAME = "yam-cache-v188";
+const CACHE_NAME = "yam-cache-v189";
 const versaoDaCopia = nome => Number(nome.replace("yam-cache-v", ""));
 const VERSAO = versaoDaCopia(CACHE_NAME);
 const PAGINA = "./index.html";

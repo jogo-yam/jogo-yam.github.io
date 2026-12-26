@@ -1,4 +1,4 @@
-/* YAM v188 */
+/* YAM v189 */
 /* O desenho do app: feltro, papel, lápis, fichas e um dado com cara de gente.
    As regras (cores, letras, espaço, cantos, movimento) estão no DESIGN.md. */
 
@@ -476,10 +476,10 @@
 
 [hidden] { display: none !important; }
 
-/* Toque duplo não dá zoom (no app se toca rápido e seguido: tabela, dados).
-   Ampliar com dois dedos continua funcionando. Vai em tudo porque o
-   touch-action não passa de pai para filho. */
-* { touch-action: manipulation; }
+/* A tela não amplia nem encolhe, com toque duplo ou com dois dedos: o dedo só rola
+   (quem precisa de letra maior escolhe em Mais). Vai em tudo porque o touch-action
+   não passa de pai para filho. */
+* { touch-action: pan-x pan-y; }
 
 html {
   height: 100%;
@@ -500,7 +500,19 @@ body {
   background-image: var(--textura-mesa);
   color: var(--texto);
   -webkit-tap-highlight-color: transparent;
+  /* segurar o dedo não marca palavra nem abre o menu de copiar do celular */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
+/* Seleção só onde se digita, e no .para-copiar: o texto que a pessoa precisa copiar
+   à mão quando o app não consegue copiar sozinho. */
+input, textarea, .para-copiar {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+img { -webkit-user-drag: none; }
 /* no início, a parede (a mesa começa no meio da tela) */
 body[data-tela="tela-inicio"] {
   background: var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
@@ -3096,8 +3108,6 @@ button.podio-nome::after { content: ""; position: absolute; inset: -60px -12px -
   font: 400 clamp(28px, 11vw, var(--t1))/1.1 var(--letra-titulo);
   text-shadow: 4px 0px 0 var(--tinta), 3.7px 1.5px 0 var(--tinta), 2.8px 2.8px 0 var(--tinta), 1.5px 3.7px 0 var(--tinta), 0px 4px 0 var(--tinta), -1.5px 3.7px 0 var(--tinta), -2.8px 2.8px 0 var(--tinta), -3.7px 1.5px 0 var(--tinta), -4px 0px 0 var(--tinta), -3.7px -1.5px 0 var(--tinta), -2.8px -2.8px 0 var(--tinta), -1.5px -3.7px 0 var(--tinta), 0px -4px 0 var(--tinta), 1.5px -3.7px 0 var(--tinta), 2.8px -2.8px 0 var(--tinta), 3.7px -1.5px 0 var(--tinta), 4px 4px 0 var(--tinta), 3.7px 5.5px 0 var(--tinta), 2.8px 6.8px 0 var(--tinta), 1.5px 7.7px 0 var(--tinta), 0px 8px 0 var(--tinta), -1.5px 7.7px 0 var(--tinta), -2.8px 6.8px 0 var(--tinta), -3.7px 5.5px 0 var(--tinta), -4px 4px 0 var(--tinta), -3.7px 2.5px 0 var(--tinta), -2.8px 1.2px 0 var(--tinta), -1.5px .3px 0 var(--tinta), 0px 0px 0 var(--tinta), 1.5px .3px 0 var(--tinta), 2.8px 1.2px 0 var(--tinta), 3.7px 2.5px 0 var(--tinta);
   overflow-wrap: anywhere;
-  user-select: text;
-  -webkit-user-select: text;
 }
 .adicionar-amigo { display: flex; gap: 8px; margin-bottom: 8px; }
 .adicionar-amigo.adicionar-amigo input { flex: 1; min-width: 0; height: 52px; margin: 0; font-size: 16px; }
@@ -3183,7 +3193,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 .codigo-recuperacao { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 2px solid var(--borda); }
 .codigo-texto { flex: 1; min-width: 0; }
 .codigo-texto small { display: block; font-size: var(--t5); color: var(--texto-suave); }
-.codigo-texto strong { font: 400 var(--t3)/1.1 var(--letra-titulo); letter-spacing: 1px; user-select: all; -webkit-user-select: all; }
+.codigo-texto strong { font: 400 var(--t3)/1.1 var(--letra-titulo); letter-spacing: 1px; }
 .dica-codigo { margin-bottom: 12px; }
 .email-pendente.email-pendente { color: var(--perigo); font-weight: 900; }
 .link-recuperar { display: block; margin: 0 0 8px; }
@@ -3325,8 +3335,6 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 }
 .pergunta-texto {
   white-space: pre-line; /* "\n" no texto vira quebra de linha */
-  user-select: text;
-  -webkit-user-select: text;
   overflow-wrap: anywhere;
 }
 #janela-pergunta .fim-acoes + button { margin-top: 12px; }
@@ -3564,8 +3572,6 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
   font: 400 var(--codigo)/1.1 var(--letra-titulo);
   letter-spacing: 4px;
   text-shadow: 6px 0px 0 var(--tinta), 5.5px 2.3px 0 var(--tinta), 4.2px 4.2px 0 var(--tinta), 2.3px 5.5px 0 var(--tinta), 0px 6px 0 var(--tinta), -2.3px 5.5px 0 var(--tinta), -4.2px 4.2px 0 var(--tinta), -5.5px 2.3px 0 var(--tinta), -6px 0px 0 var(--tinta), -5.5px -2.3px 0 var(--tinta), -4.2px -4.2px 0 var(--tinta), -2.3px -5.5px 0 var(--tinta), 0px -6px 0 var(--tinta), 2.3px -5.5px 0 var(--tinta), 4.2px -4.2px 0 var(--tinta), 5.5px -2.3px 0 var(--tinta), 6px 5px 0 var(--tinta), 5.5px 7.3px 0 var(--tinta), 4.2px 9.2px 0 var(--tinta), 2.3px 10.5px 0 var(--tinta), 0px 11px 0 var(--tinta), -2.3px 10.5px 0 var(--tinta), -4.2px 9.2px 0 var(--tinta), -5.5px 7.3px 0 var(--tinta), -6px 5px 0 var(--tinta), -5.5px 2.7px 0 var(--tinta), -4.2px .8px 0 var(--tinta), -2.3px -.5px 0 var(--tinta), 0px -1px 0 var(--tinta), 2.3px -.5px 0 var(--tinta), 4.2px .8px 0 var(--tinta), 5.5px 2.7px 0 var(--tinta), 6px 10px 0 var(--tinta), 5.5px 12.3px 0 var(--tinta), 4.2px 14.2px 0 var(--tinta), 2.3px 15.5px 0 var(--tinta), 0px 16px 0 var(--tinta), -2.3px 15.5px 0 var(--tinta), -4.2px 14.2px 0 var(--tinta), -5.5px 12.3px 0 var(--tinta), -6px 10px 0 var(--tinta), -5.5px 7.7px 0 var(--tinta), -4.2px 5.8px 0 var(--tinta), -2.3px 4.5px 0 var(--tinta), 0px 4px 0 var(--tinta), 2.3px 4.5px 0 var(--tinta), 4.2px 5.8px 0 var(--tinta), 5.5px 7.7px 0 var(--tinta);
-  user-select: all;
-  -webkit-user-select: all;
 }
 .caixa-sala-espera .podio-topo > :is(.sala-espera-modo, .sala-espera-prazo) { max-width: calc(100% - 116px); }
 .sala-espera-prazo { display: flex; align-items: center; margin-top: 4px; }
