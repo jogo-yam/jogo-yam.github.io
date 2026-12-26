@@ -1468,6 +1468,9 @@ test("conta com email: quem trocou de nome em outro aparelho entra com o email e
   comId(banco, ana, "jana");
   await ana.familia("sincronizarHistorico()");
   await ana.familia('cadastrarEmail("ana@exemplo.com", "senha-da-ana")');
+  // o app sincroniza sozinho logo depois de abrir: a troca só vem depois, senão cairia
+  // no meio e, conforme a velocidade da máquina, este aparelho regravaria o nome antigo
+  await assentar();
   // (como o trocarNome faz noutro aparelho: a identidade, o nome novo e o perfil do cofre do histórico)
   const cofre = await ana.familia('cofreDe("jana", "1234-5678")');
   banco.gravar("uidAna", { "identidades/jana": { nome: "Ana Lu", chave: "ana lu" }, "usuarios/ana lu": { dono: "uidAna", nome: "Ana Lu", id: "jana" },
