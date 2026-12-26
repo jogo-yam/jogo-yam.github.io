@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 189;
+const VERSAO = 190;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -2686,6 +2686,45 @@ document.addEventListener("paste", evento => {
   if (!achado[0]) return;
   evento.preventDefault();
   campo.value = achado[0];
+  conferirCodigoCompleto(campo);
+});
+
+// ---------- o teclado do celular ----------
+// Ele cobre quase metade da tela, e o botão da janela ficava escondido atrás. Então o
+// "próximo" leva ao campo que falta; o código completo (o teclado de números não tem "ok")
+// já leva ao botão, e o teclado fecha; e num campo fora de formulário o "ok" fecha o
+// teclado, em vez de não fazer nada.
+const CAMPOS_EM_ORDEM = [
+  { campos: ["familia-nome", "familia-codigo"], botao: "familia-confirmar" },
+  { campos: ["recuperar-nome", "recuperar-codigo"], botao: "recuperar-confirmar" },
+  { campos: ["email-campo", "email-senha"], botao: "email-confirmar" }
+];
+const NUMEROS_DO_CODIGO = { "familia-codigo": 5, "recuperar-codigo": 8 };
+const codigoCompleto = campo => campo.value.replace(/\D/g, "").length === NUMEROS_DO_CODIGO[campo.id];
+
+// O campo da mesma janela que ainda falta preencher (fora o de agora), ou null.
+function campoQueFalta(campo, grupo) {
+  return grupo.campos.filter(id => id !== campo.id).map(id => document.getElementById(id))
+    .find(c => !c.closest("[hidden]") && !(NUMEROS_DO_CODIGO[c.id] ? codigoCompleto(c) : c.value.trim())) || null;
+}
+
+function conferirCodigoCompleto(campo) {
+  const grupo = NUMEROS_DO_CODIGO[campo.id] && CAMPOS_EM_ORDEM.find(g => g.campos.includes(campo.id));
+  if (grupo && codigoCompleto(campo)) (campoQueFalta(campo, grupo) || document.getElementById(grupo.botao)).focus();
+}
+document.addEventListener("input", evento => conferirCodigoCompleto(evento.target));
+
+document.addEventListener("keydown", evento => {
+  const campo = evento.target;
+  if (evento.key !== "Enter" || evento.defaultPrevented || evento.isComposing || !campo.matches || !campo.matches("input")) return;
+  if (["checkbox", "radio", "range", "file"].includes(campo.type)) return;
+  const grupo = CAMPOS_EM_ORDEM.find(g => g.campos.includes(campo.id));
+  const falta = grupo && campoQueFalta(campo, grupo);
+  if (falta) { evento.preventDefault(); falta.focus(); return; }
+  if (campo.form) return; // (o formulário já confirma)
+  evento.preventDefault();
+  if (grupo) document.getElementById(grupo.botao).focus();
+  else campo.blur();
 });
 
 // ---------- continuar uma partida que ficou pela metade ----------
@@ -6640,6 +6679,16 @@ function atualizarBotaoAvisos() {
     : "Na sala \u201ccada um na sua vez\u201d, chega uma notificação quando for a sua vez, mesmo com o app fechado.";
 }
 
+// Abriu o app: os avisos que ele mandou já cumpriram o papel e saem da central do celular
+// (o iPhone não troca o aviso antigo pelo novo, e eles iam se juntando).
+function limparAvisosDaCentral() {
+  if (document.hidden || !avisosLigados()) return;
+  navigator.serviceWorker.ready.then(reg => reg.getNotifications())
+    .then(avisos => avisos.forEach(aviso => aviso.close())).catch(() => {});
+}
+document.addEventListener("visibilitychange", limparAvisosDaCentral);
+limparAvisosDaCentral();
+
 // Precisa vir de um toque (o celular só pergunta depois de um toque).
 async function ligarAvisos() {
   if (!avisosSuportados()) { atualizarBotaoAvisos(); return false; }
@@ -6719,8 +6768,18 @@ setTimeout(verificarLinkDaSala, 0);
 const timerNovidades = setTimeout(() => { try { mostrarNovidadesSePrecisar(); } catch {} }, 1500);
 if (timerNovidades && timerNovidades.unref) timerNovidades.unref();
 
-// Ao abrir: quem está numa sala volta direto para o jogo; os outros veem a tela inicial.
-try { mostrarTela(ler("yam-familia", null) ? "tela-jogo" : "tela-inicio"); } catch {}
+// Ao abrir: quem está numa sala, ou estava jogando até meia hora atrás, volta direto para o
+// jogo (o celular fecha o app sozinho quando a pessoa sai para responder uma mensagem); os
+// outros veem a tela inicial.
+const CHAVE_ESTAVA_JOGANDO = "yam-estava-jogando"; // a hora em que saiu do app com o jogo aberto (0: saiu de outra tela)
+function anotarSeEstavaJogando() {
+  try { localStorage.setItem(CHAVE_ESTAVA_JOGANDO, document.getElementById("tela-jogo").hidden ? 0 : Date.now()); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) anotarSeEstavaJogando(); });
+window.addEventListener("pagehide", anotarSeEstavaJogando);
+const estavaJogando = () => Date.now() - ler(CHAVE_ESTAVA_JOGANDO, 0) < 30 * 60 * 1000 &&
+  !conferirTabelaExpirada() && situacaoDoJogo() === "andamento";
+try { mostrarTela(ler("yam-familia", null) || estavaJogando() ? "tela-jogo" : "tela-inicio"); } catch {}
 
 // Atalhos do ícone (segurar o ícone do app): ?abrir=dados ou ?abrir=historico
 try {
@@ -6729,6 +6788,39 @@ try {
   else if (atalho === "historico") abrirHistorico();
   if (atalho) history.replaceState(null, "", location.pathname);
 } catch {}
+
+// ---------- a tela acesa no meio da partida ----------
+// Esperando a vez dos outros, ou jogando com os dados de verdade, a pessoa passa um tempo sem
+// tocar no celular, e ele apagava a tela no meio do jogo. Com uma partida aberta, a tela fica
+// acesa até 5 minutos depois do último toque (ou da última jogada da sala, que o familia.js
+// avisa): esquecido na mesa, o celular apaga como sempre.
+const TELA_ACESA_POR = 5 * 60 * 1000;
+let telaAcesa = null, pedindoTelaAcesa = false, telaAcesaAte = 0, timerTelaAcesa = null;
+
+const jogandoAgora = () => !document.hidden && !document.getElementById("tela-jogo").hidden &&
+  ["sala", "andamento"].includes(situacaoDoJogo());
+
+function cuidarDaTelaAcesa(alguemMexeu = true) {
+  if (!navigator.wakeLock) return;
+  if (alguemMexeu) telaAcesaAte = Date.now() + TELA_ACESA_POR;
+  clearTimeout(timerTelaAcesa);
+  if (!jogandoAgora() || Date.now() >= telaAcesaAte) {
+    const acesa = telaAcesa;
+    telaAcesa = null;
+    if (acesa) acesa.release().catch(() => {});
+    return;
+  }
+  timerTelaAcesa = setTimeout(() => cuidarDaTelaAcesa(false), telaAcesaAte - Date.now());
+  if (telaAcesa || pedindoTelaAcesa) return;
+  pedindoTelaAcesa = true;
+  navigator.wakeLock.request("screen").then(acesa => {
+    telaAcesa = acesa;
+    acesa.addEventListener("release", () => { if (telaAcesa === acesa) telaAcesa = null; }); // (saiu do app: o celular solta sozinho)
+  }).catch(() => {}) // (pouca bateria, ou ainda sem nenhum toque: tenta de novo no próximo)
+    .then(() => { pedindoTelaAcesa = false; if (!jogandoAgora()) cuidarDaTelaAcesa(false); });
+}
+["click", "keydown"].forEach(tipo => document.addEventListener(tipo, () => cuidarDaTelaAcesa()));
+document.addEventListener("visibilitychange", () => cuidarDaTelaAcesa(!document.hidden));
 
 // ---------- ranking ----------
 // A maior pontuação de cada jogador (uma por nome de usuário), de uma partida
@@ -7383,6 +7475,15 @@ function tirarEntradas() {
     history.go(-quantas);
   });
 }
+
+// O contorno de foco é de quem usa o teclado: com o dedo ele sai, e volta com o Tab ou as setas.
+document.addEventListener("pointerdown", evento => {
+  if (evento.pointerType === "mouse") delete document.documentElement.dataset.dedo;
+  else document.documentElement.dataset.dedo = "";
+}, { capture: true, passive: true });
+document.addEventListener("keydown", evento => {
+  if (evento.key === "Tab" || String(evento.key).startsWith("Arrow")) delete document.documentElement.dataset.dedo;
+});
 
 // ---------- o foco (teclado e leitor de tela) ----------
 // A janela que abre recebe o foco (o leitor de tela lê o título dela) e, quando

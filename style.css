@@ -1,4 +1,4 @@
-/* YAM v189 */
+/* YAM v190 */
 /* O desenho do app: feltro, papel, lápis, fichas e um dado com cara de gente.
    As regras (cores, letras, espaço, cantos, movimento) estão no DESIGN.md. */
 
@@ -480,6 +480,7 @@
    (quem precisa de letra maior escolhe em Mais). Vai em tudo porque o touch-action
    não passa de pai para filho. */
 * { touch-action: pan-x pan-y; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } /* (deitado, o iPhone aumentava as letras sozinho) */
 
 html {
   height: 100%;
@@ -701,6 +702,7 @@ button:is(.link, .solto):disabled { border: none; }
 }
 input:focus-visible { outline: none; } /* (o campo tem o próprio jeito de mostrar) */
 [role="dialog"]:focus, [role="alertdialog"]:focus { outline: none; } /* (o foco entra na janela para o leitor de tela) */
+:root[data-dedo] :focus-visible { outline: none; } /* (com o dedo ele não ajuda, e o Safari pode pintar no botão das perguntas) */
 
 /* mouse: clareia ao passar por cima */
 @media (hover: hover) and (pointer: fine) {
@@ -1190,7 +1192,40 @@ body[data-tela="tela-inicio"] { padding: 0; }
   .cartao small { display: none; }
   .cartao button { min-height: 52px; }
 }
-@media (max-height: 539px) { .palco { min-height: 176px; } } /* (celular deitado: aqui a tela rola mesmo) */
+@media (max-height: 539px) { .palco { min-height: 176px; } } /* (janela baixinha e estreita: aqui a tela rola mesmo) */
+/* celular deitado (o iPhone gira o app, mesmo com o manifesto pedindo em pé): os três botões
+   numa fileira só, como no computador, e tudo à vista. Em cima, lado a lado: o letreiro (com
+   o pinheiro e o boneco de neve embaixo), o balão, o personagem e as opções */
+@media (max-height: 539px) and (min-width: 560px) {
+  .inicio { --beirada: 32px; --vao: 8px; --pe: 8px; position: relative; }
+  .inicio-topo { position: absolute; inset: 0 0 auto; }
+  :root[data-natal] .inicio-topo { padding-top: 36px; }
+  .letreiro.letreiro { height: 48px; }
+  .palco { min-height: 100px; }
+  .personagem { --h: min((100cqh + var(--beirada) - 12px) / 0.78, 300px); right: calc(var(--lado) + 56px); }
+  .balao.balao { /* (o que sobra entre o letreiro e a mão dele) */
+    left: calc(var(--lado) + 140px);
+    bottom: clamp(12px, 100cqh - 108px, 48px);
+    width: max-content;
+    max-width: min(300px, 100cqw - var(--lado) * 2 - 236px - (100cqh + var(--beirada) - 12px) * 1.09);
+    padding: 4px 12px;
+  }
+  .balao-ponta.balao-ponta { bottom: 8px; }
+  @container palco (max-height: 120px) { .balao.balao:has(.inicio-resumo[hidden]) .inicio-ola { font-size: var(--t3); } }
+  .inicio-resumo > div:not(.resumo-recorde) { display: none; }
+  .resumo-recorde > span { display: inline-block; margin: 0; padding: 4px 12px 4px 8px; font-size: var(--t3); }
+  .palco .cena-natal { bottom: -16px; height: 48px; }
+  .palco .poleiro { height: 52px; }
+  .mesa-inicio { display: grid; grid-template-columns: 1.5fr 1fr 1fr; column-gap: 12px; }
+  .cartoes { display: contents; }
+  .espiando, .cartoes .cartao small { display: none; }
+  .cartao button, .inicio-grande.principal { min-height: 68px; }
+  .inicio-grande.principal { padding: 8px 16px; }
+  .inicio-grande.principal strong { font-size: var(--t3); }
+  .inicio-outra.link { grid-column: 1; grid-row: 2; margin-bottom: 0; }
+  .inicio-terminar { grid-column: 2 / 4; grid-row: 2; margin-top: var(--vao); }
+  .inicio-menu { grid-column: 1 / -1; }
+}
 
 /* com partida em pausa entra uma linha a mais. Quem dá lugar é o enfeite, e a tela continua
    firme, sem rolar: primeiro os espaços, depois os dados que espiam e, na tela pequena, a
@@ -3341,7 +3376,6 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 
 .rotulo-campo { display: block; font-size: var(--t5); font-weight: 900; }
 .janela-caixa input[type="search"] { -webkit-appearance: none; appearance: none; }
-.janela-caixa input:read-only:not([type="checkbox"], [type="range"]),
 .bv-slide input:read-only { background: var(--calculado); }
 .nota-nome { margin: -4px 0 12px; font-size: var(--t5); color: var(--texto-suave); }
 .nota-nome:empty { display: none; }

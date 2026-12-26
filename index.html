@@ -20,14 +20,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f4ecd8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1d1813" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="manifest.json?v=189">
+  <link rel="manifest" href="manifest.json?v=190">
   <link rel="icon" type="image/png" sizes="32x32" href="icone-lapis-32.png">
   <link rel="apple-touch-icon" href="icone-lapis-apple-180.png">
 
   <link rel="preload" href="fontes/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/titan-one.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= é a versão do app (igual ao VERSAO do app.js; um teste confere): versão nova, endereço novo -->
-  <link rel="stylesheet" href="style.css?v=189">
+  <link rel="stylesheet" href="style.css?v=190">
 
   <!-- Aplica o tema escolhido antes de desenhar a página, para não piscar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -482,7 +482,7 @@
     <p class="dica amigos-dica">Amigos podem convidar um ao outro para jogar em sala, aparecem no ranking um do outro e podem se desafiar. Toque no amigo para ver o placar de vocês.</p>
     <p id="amigos-eu" class="amigos-eu" hidden><span>Seu nome de usuário</span> <strong id="amigos-meu-nome"></strong> <span>Passe para quem quiser te adicionar.</span></p>
     <form id="amigos-adicionar" class="adicionar-amigo" onsubmit="event.preventDefault(); familia.adicionarAmigo()" hidden>
-      <input id="amigo-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="send"
+      <input id="amigo-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="send"
              placeholder="Usuário do amigo" aria-label="Nome de usuário do amigo">
       <button id="amigo-adicionar" class="principal" type="submit">Adicionar</button>
     </form>
@@ -718,7 +718,7 @@
     <h2 id="nome-titulo">Seu nome</h2>
     <p id="nome-explica" class="dica">Use seu nome de verdade (ou o apelido que a família e os amigos conhecem): assim todo mundo sabe quem é quem no pódio.</p>
     <input id="campo-nome" type="text" maxlength="20" autocomplete="off"
-           autocapitalize="words" placeholder="Ex.: Maria" aria-label="Seu nome" aria-describedby="nome-explica">
+           autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Ex.: Maria" aria-label="Seu nome" aria-describedby="nome-explica">
     <p id="nome-erro" class="familia-erro" role="alert"></p>
     <div class="fim-acoes">
       <button type="submit" class="principal">Salvar</button>
@@ -756,9 +756,9 @@
     <p class="dica">Digite seu nome de usuário e o código de recuperação. O código fica em Mais opções no
       aparelho antigo e no arquivo de backup.</p>
     <label class="rotulo-campo" for="recuperar-nome">Nome de usuário</label>
-    <input id="recuperar-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" placeholder="Ex.: Maria">
+    <input id="recuperar-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="Ex.: Maria">
     <label class="rotulo-campo" for="recuperar-codigo">Código de recuperação</label>
-    <input id="recuperar-codigo" type="text" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="0000-0000">
+    <input id="recuperar-codigo" type="text" inputmode="numeric" maxlength="9" autocomplete="off" enterkeyhint="go" placeholder="0000-0000">
     <button id="recuperar-confirmar" type="submit" class="principal largo">Recuperar</button>
     <p id="recuperar-erro" class="familia-erro" role="alert"></p>
     <button id="recuperar-com-email" type="button" class="link" onclick="abrirEmail('entrar')">Cadastrou um email? Entrar com email e senha</button>
@@ -773,9 +773,9 @@
     <h2 id="email-titulo">Entrar com email</h2>
     <p id="email-dica" class="dica"></p>
     <label class="rotulo-campo" for="email-campo">Email</label>
-    <input id="email-campo" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="voce@exemplo.com">
+    <input id="email-campo" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="voce@exemplo.com">
     <label class="rotulo-campo" for="email-senha">Senha</label>
-    <input id="email-senha" type="password" autocomplete="current-password" placeholder="Pelo menos 6 letras ou números">
+    <input id="email-senha" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="Pelo menos 6 letras ou números">
     <button id="email-confirmar" type="submit" class="principal largo">Entrar</button>
     <p id="email-erro" class="familia-erro" role="alert"></p>
     <button id="email-esqueci" type="button" class="link" onclick="esqueciSenha()">Esqueci a senha</button>
@@ -789,9 +789,11 @@
     <span class="janela-cara" aria-hidden="true"><svg class="logo-dado" viewBox="0 0 510 510" aria-hidden="true"><use href="#cara-feliz"/><use class="gorro so-natal" href="#i-gorro" x="192" y="-197" width="322" height="260"/></svg></span>
     <h2 id="familia-titulo">Criar sala</h2>
     <p id="familia-explica" class="dica"></p>
-    <label class="rotulo-campo" for="familia-nome">Seu nome</label>
-    <input id="familia-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words"
-           placeholder="Ex.: Maria">
+    <div id="familia-campo-nome">
+      <label class="rotulo-campo" for="familia-nome">Seu nome</label>
+      <input id="familia-nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false"
+             placeholder="Ex.: Maria">
+    </div>
     <p id="familia-nota-nome" class="nota-nome"></p>
     <div id="familia-modo" class="familia-modo" role="radiogroup" aria-label="Como vão jogar">
       <button type="button" data-modo="livre" role="radio" aria-checked="true" onclick="familia.escolherModo('livre')">
@@ -806,7 +808,7 @@
     </label>
     <div id="familia-campo-codigo" hidden>
       <label class="rotulo-campo" for="familia-codigo">Código da sala</label>
-      <input id="familia-codigo" type="text" inputmode="numeric" maxlength="5" autocomplete="off"
+      <input id="familia-codigo" type="text" inputmode="numeric" maxlength="5" autocomplete="off" enterkeyhint="go"
              placeholder="5 números">
     </div>
     <button id="familia-confirmar" class="principal largo" onclick="familia.acaoJanela()">Criar sala</button>
@@ -1015,7 +1017,7 @@
     <span class="janela-cara" aria-hidden="true"><svg class="logo-dado" viewBox="0 0 510 510" aria-hidden="true"><use href="#cara-feliz"/><use class="gorro so-natal" href="#i-gorro" x="192" y="-197" width="322" height="260"/></svg></span>
     <h2 id="convidar-titulo">Convidar para a sala</h2>
     <p class="dica">Seus amigos recebem o convite na hora, com um botão para entrar. Sem digitar código.</p>
-    <input id="convidar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" aria-label="Procurar pelo nome" oninput="familia.filtrarConvites()" hidden>
+    <input id="convidar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Procurar pelo nome" oninput="familia.filtrarConvites()" hidden>
     <button id="convidar-online" class="principal largo convidar-online" onclick="familia.convidarOnline()" hidden>Convidar os online</button>
     <ul id="convidar-lista" class="convidar-lista"></ul>
     <p id="convidar-vazio" class="dica convidar-vazio" role="status" hidden></p>
@@ -1033,7 +1035,7 @@
     <p class="dica">Cada um joga quando puder, <strong>com os mesmos dados</strong>: ganha quem escolher melhor o que segurar
       e onde marcar. Você começa agora; o amigo tem 30 dias para jogar.</p>
     <button class="link desafiar-como" onclick="familia.fecharDesafiar(); abrirRegras('regras-desafio')">Como funciona o desafio?</button>
-    <input id="desafiar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" aria-label="Procurar pelo nome" oninput="familia.desenharDesafiar()" hidden>
+    <input id="desafiar-busca" type="search" placeholder="Procurar pelo nome" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Procurar pelo nome" oninput="familia.desenharDesafiar()" hidden>
     <ul id="desafiar-lista" class="convidar-lista"></ul>
     <p id="desafiar-vazio" class="dica convidar-vazio" role="status" hidden></p>
     <button id="desafiar-criar-nome" class="principal criar-nome" onclick="familia.fecharDesafiar(); criarNomeDeUsuario(() => familia.abrirDesafiar())" hidden>Escolher meu nome</button>
@@ -1072,7 +1074,7 @@
         <h2>Como você se chama?</h2>
         <div class="bv-figura" aria-hidden="true"><svg class="logo-dado" viewBox="0 0 510 510" aria-hidden="true"><use href="#cara-feliz"/><use class="gorro so-natal" href="#i-gorro" x="192" y="-197" width="322" height="260"/></svg></div>
         <div class="bv-mesa"><svg class="beirada" viewBox="0 0 410 44" preserveAspectRatio="none" aria-hidden="true"><path class="madeira" d="M0,20Q205,-2 410,20V40Q205,18 0,40Z"/><path class="veio" d="M30,28Q120,17 190,17M230,22Q300,22 372,31"/></svg>
-          <input id="bv-nome" type="text" maxlength="20" autocomplete="given-name" enterkeyhint="done"
+          <input id="bv-nome" type="text" maxlength="20" autocomplete="given-name" autocorrect="off" spellcheck="false" enterkeyhint="done"
                  placeholder="Ex.: Maria" aria-label="Seu nome">
           <p class="bv-dica">Use seu nome de verdade (ou o apelido que a família e os amigos conhecem): assim todo mundo sabe quem é quem no pódio. Dá para mudar depois em Mais opções.</p>
         </div>
@@ -1171,7 +1173,7 @@
     <span class="janela-cara" aria-hidden="true"><svg class="logo-dado" viewBox="0 0 510 510" aria-hidden="true"><use href="#cara-susto"/><use class="gorro so-natal" href="#i-gorro" x="192" y="-197" width="322" height="260"/></svg></span>
     <h2 id="excluir-titulo">Tem certeza?</h2>
     <p class="pergunta-texto">Tudo do seu nome de usuário vai sair da nuvem, para sempre. Para confirmar, digite o seu nome de usuário: <strong id="excluir-nome"></strong></p>
-    <input id="excluir-digitado" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20"
+    <input id="excluir-digitado" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="20"
            aria-label="Seu nome de usuário" oninput="conferirNomeParaExcluir()"
            onkeydown="if (event.key === 'Enter') responderExcluir(true)">
     <div class="fim-acoes">
@@ -1214,8 +1216,8 @@
   </div>
 </div>
 
-<script src="dica.js?v=189"></script>
-<script src="app.js?v=189"></script>
+<script src="dica.js?v=190"></script>
+<script src="app.js?v=190"></script>
 <script>
   // Rede de segurança: se o app.js não carregou (ex.: troca de versão no meio
   // do caminho), recarrega sozinho uma vez, em vez de ficar com a tabela vazia.
@@ -1229,7 +1231,7 @@
     setTimeout(function () { location.replace(location.pathname + "?atualizado=" + Date.now()); }, 1500);
   })();
 </script>
-<script type="module" src="familia.js?v=189"></script>
+<script type="module" src="familia.js?v=190"></script>
 
 <!-- Service Worker -->
 <script>

@@ -88,6 +88,7 @@ function telaMinima() {
       get firstChild() { return nos[0] ?? null; }, get firstElementChild() { return el.children[0] || null; },
       get lastElementChild() { return el.children.at(-1) || null; },
       get isConnected() { return html.contains(proxy); },
+      get form() { return el.closest("form"); },
       get textContent() { return nos.map(n => (typeof n === "string" ? n : n.textContent)).join(""); },
       set textContent(v) {
         // tirar da página o campo com o cursor avisa "change", se o texto mudou (como no Chrome)

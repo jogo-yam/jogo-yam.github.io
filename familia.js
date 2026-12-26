@@ -1,4 +1,4 @@
-// YAM v189
+// YAM v190
 // Partida em família: cada um joga no próprio celular e os placares só
 // aparecem para todos quando o último jogador termina (pódio).
 // Usa Firebase (login anônimo, ou com email e senha ligados a ele, + Realtime Database).
@@ -1102,6 +1102,7 @@ function escutar() {
     marcarAberto();
     sincronizar();
     avisarDaVez();
+    verSeJogaram();
     sugerirAvisos();
     verMensagens();
     atualizarBarra();
@@ -2570,15 +2571,17 @@ function abrir(modo = "criar") {
   $("familia-confirmar").textContent = entrar ? "Entrar na sala" : "Criar sala";
   const registrado = lerUsuario();
   $("familia-nome").value = registrado ? registrado.nome : nomeJogador;
-  $("familia-nome").readOnly = !!registrado;
+  $("familia-nome").enterKeyHint = entrar ? "next" : "done";
+  $("familia-campo-nome").hidden = !!registrado; // (com nome de usuário não há o que digitar: a janela fica curta, e o botão não some atrás do teclado)
   $("familia-nota-nome").textContent = registrado
-    ? "Seu nome de usuário. Para trocar, vá em Mais opções."
+    ? `Você joga como ${registrado.nome}. Para trocar o nome, vá em Mais opções.`
     : "Vai ser o seu nome de usuário, só seu. Use seu nome de verdade (ou o apelido que a família e os amigos conhecem): assim todo mundo sabe quem é quem no pódio.";
   $("familia-recuperar").hidden = true;
   $("familia-codigo").value = "";
   $("familia-erro").textContent = "";
   $("janela-familia").hidden = false;
-  (entrar && $("familia-nome").value ? $("familia-codigo") : $("familia-nome")).focus();
+  if (entrar && $("familia-nome").value) $("familia-codigo").focus();
+  else if (!registrado) $("familia-nome").focus();
 }
 
 function fecharJanela() {
@@ -3197,7 +3200,9 @@ function marcarVisto() {
 
 document.addEventListener("visibilitychange", marcarVisto);
 
-// Na primeira vez numa sala com vez, sugere ligar os avisos (uma vez por sala).
+// Numa sala com vez, sugere ligar os avisos: no máximo uma vez por semana (a cada sala, a
+// caixa voltava para cima da tabela de quem já não quis).
+const CHAVE_SUGERIU_AVISOS = "yam-sugeriu-avisos"; // quando sugeriu pela última vez
 function sugerirAvisos() {
   if (perguntouAvisos || !comVez()) return;
   perguntouAvisos = true;
@@ -3205,7 +3210,10 @@ function sugerirAvisos() {
   let permissao = "default";
   try { permissao = Notification.permission; } catch {}
   if (!avisosSuportados() || localStorage.getItem(CHAVE_AVISOS) === "0" || permissao === "denied") return;
+  if (Date.now() - lerJson(CHAVE_SUGERIU_AVISOS, 0) < 7 * 24 * 60 * 60 * 1000) return;
   setTimeout(() => {
+    if ($("tela-jogo").hidden) return; // (na tela inicial, a caixa ficaria em cima dos botões)
+    gravarJson(CHAVE_SUGERIU_AVISOS, Date.now());
     ultimoAviso = Date.now();
     mostrarLegenda(["Quer ser avisado da sua vez?",
       "Chega uma notificação quando for a sua vez, mesmo com o app fechado."], "",
@@ -3383,6 +3391,16 @@ function guardarPulosVistos(codigo, n) {
     for (const velha of salas.slice(0, Math.max(0, salas.length - 10))) delete todos[velha];
     localStorage.setItem(CHAVE_PULOS_VISTOS, JSON.stringify(todos));
   } catch { /* sem guardar: só não avisa ao voltar */ }
+}
+
+// Alguém entrou, rolou ou marcou: a partida está andando, e a tela de quem espera continua acesa.
+// (O sinal de "estou aqui", que cada um manda de tempo em tempo, não conta.)
+let jogadasDaSala = "";
+function verSeJogaram() {
+  const jogadas = jogadoresDe(partida).map(j => [j.uid, j.casas, j.terminou, j.ultima && j.ultima.n, j.mesa && j.mesa.jogada].join()).join(";");
+  if (jogadas === jogadasDaSala) return;
+  jogadasDaSala = jogadas;
+  cuidarDaTelaAcesa();
 }
 
 // Avisos: o que quem jogou marcou, "Sua vez!", quem entrou atrasado e a vez pulada.

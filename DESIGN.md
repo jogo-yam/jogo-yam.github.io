@@ -79,6 +79,9 @@ São quatro tamanhos por tela, no máximo. Eles moram em `--t1` a `--t5`, no com
 - Com os dados abertos, todas as casas jogáveis da tabela continuam à vista.
 - **Tela que cabe não rola.** Início, Partida, janelas e sala de espera ficam firmes debaixo do dedo. Quando falta lugar, quem cede é o enfeite e o espaço, nesta ordem: o vão entre as peças, os dados que espiam, o texto de apoio. Rola só o que é comprido de verdade: lista, pódio, Histórico, Amigos, Estatísticas e Mais.
 - **A tela não amplia e o texto não se seleciona.** Dois dedos e toque duplo não mudam o tamanho, e segurar o dedo não marca palavra: só se seleciona o que a pessoa digita. Por isso, todo código ou link que alguém precisa passar adiante tem botão de copiar ou de mandar, e a letra maior é uma escolha em Mais.
+- **Celular deitado**: o iPhone gira o app instalado, mesmo com o manifesto pedindo em pé. No Início, os três botões ficam numa fileira só e à vista, e em cima vão lado a lado o letreiro, o balão, o personagem e as opções.
+- **Teclado aberto**: ele cobre quase metade da tela. A janela de digitar pede só o que falta, o "próximo" leva ao campo seguinte, e o código completo já leva ao botão, para o teclado fechar e o botão aparecer.
+- **Contorno de foco** é de quem usa o teclado do computador: com o dedo ele não aparece. O campo e a casa em que se digita têm destaque próprio, que aparece sempre.
 - Lista e formulário têm vazio, carregando e erro desenhados, com frase de gente.
 - A barra de cima do celular acompanha a cor do alto da tela: parede no Início e no pódio, mesa nas outras.
 - As imagens que o app compartilha, a de abertura do iPhone e a prévia do link usam as mesmas peças.

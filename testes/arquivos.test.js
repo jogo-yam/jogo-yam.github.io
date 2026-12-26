@@ -166,6 +166,13 @@ test("nenhuma função do app.js tem o nome repetido (a de baixo engoliria a de 
   assert.deepEqual(repetidos, []);
 });
 
+test("no celular: o corretor não mexe nos nomes, e deitado o iPhone não aumenta a letra sozinho", () => {
+  const campos = new Map([...html.matchAll(/<input id="([\w-]+)"[^>]*>/g)].map(m => [m[1], m[0]]));
+  for (const id of ["familia-nome", "amigo-nome", "campo-nome", "recuperar-nome", "email-campo", "convidar-busca", "desafiar-busca", "bv-nome", "excluir-digitado"])
+    assert.match(campos.get(id) || "", /autocorrect="off"[^>]*spellcheck="false"/, id);
+  assert.match(lerArquivo("style.css"), /html\s*\{[^}]*-webkit-text-size-adjust:\s*100%/);
+});
+
 test("telas de abertura do iPhone: cada uma que o index.html pede existe", () => {
   const pedidas = [...html.matchAll(/rel="apple-touch-startup-image"[^>]*href="([^"]+)"/g)].map(m => m[1]);
   assert.ok(pedidas.length >= 10);
