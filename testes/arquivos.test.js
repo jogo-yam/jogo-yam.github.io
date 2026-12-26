@@ -69,6 +69,17 @@ test("o cache offline tem todos os arquivos, e eles existem", () => {
   }
 });
 
+test("os sons gravados das reações existem e tocam sem internet", () => {
+  const lista = JSON.parse(lerArquivo("service-worker.js").match(/const FILES_TO_CACHE = (\[[\s\S]*?\]);/)[1]);
+  const gravados = JSON.parse(rodar("JSON.stringify(SONS_GRAVADOS)"));
+  assert.ok(gravados.hohoho, "o Papai Noel é uma voz gravada");
+  for (const [nome, arquivo] of Object.entries(gravados)) {
+    assert.ok(fs.existsSync(path.join(RAIZ, arquivo)), `${arquivo} não existe`);
+    assert.ok(lista.includes(`./${arquivo}`), `${arquivo} fora do cache`);
+    assert.equal(rodar(`typeof SONS.${nome}`), "function", `${nome} sem som para tocar enquanto o arquivo não carrega`);
+  }
+});
+
 test("manifest.json é válido", () => {
   const manifest = JSON.parse(lerArquivo("manifest.json"));
   assert.ok(manifest.name);

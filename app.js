@@ -8,7 +8,7 @@ const rows = [
 const COLUNAS = 4;
 
 // Versão do app: igual ao número do CACHE_NAME do service-worker.js (um teste confere).
-const VERSAO = 187;
+const VERSAO = 188;
 
 // Avisos da vez com o app fechado: servidor na Cloudflare (worker/avisos.mjs).
 // Sem o endereço, a opção "Avisar a minha vez" não aparece.
@@ -6069,16 +6069,10 @@ const SONS = {
     nota(ctx, 880, 0, 0.07, { tipo: "sine", volume: 0.07 });
     nota(ctx, 1320, 0.05, 0.1, { tipo: "sine", volume: 0.05 });
   },
-  // Natal: guizos de trenó, "ho ho ho" e as melodias (as duas antigas, de domínio
-  // público): Jingle Bells no YAM e We Wish You a Merry Christmas no pódio.
+  // Natal: guizos de trenó e as melodias (as duas antigas, de domínio público):
+  // Jingle Bells no YAM e We Wish You a Merry Christmas no pódio.
   guizos(ctx) { guizos(ctx, [0, 0.13, 0.26, 0.39, 0.52]); },
-  hohoho(ctx) {
-    [0, 0.27, 0.54].forEach((t, i) => {
-      tom(ctx, { tipo: "sawtooth", de: 205 - i * 14, ate: 128 - i * 8, inicio: t, dur: 0.22, volume: 0.2, filtro: 620 });
-      ruido(ctx, { inicio: t, dur: 0.07, volume: 0.16, freq: 900, q: 0.6 });
-    });
-    guizos(ctx, [0.8, 0.93, 1.06], 0.07);
-  },
+  hohoho(ctx) { SONS.guizos(ctx); }, // (o "ho ho ho" é voz gravada; enquanto ela não carregou, só os guizos)
   yamDeNatal(ctx) {
     const mi = 659.25, sol = 783.99, doh = 523.25, re = 587.33;
     sinos(ctx, [[mi, 0, 0.17], [mi, 0.17, 0.17], [mi, 0.34, 0.34], [mi, 0.68, 0.17], [mi, 0.85, 0.17], [mi, 1.02, 0.34],
@@ -6099,13 +6093,13 @@ const SONS = {
   }
 };
 
-// Sons gravados das reações (BigSoundBank, CC0), cortados e com volume
+// Sons gravados das reações (BigSoundBank e Freesound, CC0), cortados e com volume
 // igualado. Ficam no cache do app (funcionam sem internet). Enquanto o arquivo
 // não carregou (ou se não der para tocar), vai o som sintetizado de SONS.
 const SONS_GRAVADOS = {
   palmas: "sons/palmas.mp3", risada: "sons/risada.mp3", bravo: "sons/bravo.mp3",
   chorando: "sons/chorando.mp3", coco: "sons/coco.mp3", surpreso: "sons/surpreso.mp3",
-  festaReacao: "sons/festa.mp3"
+  festaReacao: "sons/festa.mp3", hohoho: "sons/noel.mp3"
 };
 const gravados = {}; // nome -> AudioBuffer (ou a promessa de carregar)
 
