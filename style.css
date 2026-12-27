@@ -1,4 +1,4 @@
-/* YAM v194 */
+/* YAM v195 */
 /* O desenho do app: feltro, papel, lápis, fichas e um dado com cara de gente.
    As regras (cores, letras, espaço, cantos, movimento) estão no DESIGN.md. */
 
@@ -43,6 +43,7 @@
   --madeira-clara: #8a5430;
   --veio: #5c3417;
   --veios: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='390' height='80' fill='none' stroke='%235c3417' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M15.4 5q45.4 -1.1 90.9 0M103.2 13.1q82.9 -1.4 165.8 0M116.6 21.9q75 3 150 0M79.4 32q39.9 1.7 79.8 0M71.1 39q74.5 -2.1 148.9 0M105.8 45.4q59.9 .9 119.7 0M68.8 53.5q36.9 -.9 73.8 0M119 61.1q38 1.1 76.1 0M78.6 69.6q87.7 -1.4 175.3 0'/%3E%3C/svg%3E");
+  --ripa: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='390' height='12' fill='none' stroke='%235c3417' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M22 2.8q48 -1.1 96 0M150 2.4q34 .9 68 0M246 3q58 -1.2 112 0M60 5.8q60 1.2 120 0M206 5.6q32 -.9 64 0M300 6q30 .9 66 0M8 8.4q26 .8 52 0M110 8.6q50 -1.1 100 0M236 8.4q46 1 92 0'/%3E%3C/svg%3E"); /* (os veios juntinhos da beirada de cima da mesa) */
 
   /* dados */
   --marfim: #fffdf6;
@@ -490,17 +491,17 @@ html {
   overscroll-behavior: none;
 }
 
-/* Atrás da hora, o iPhone pinta uma faixa lisa por cima do app (ver "topo nítido no iPhone").
-   Para ela não parecer um recorte, o fundo chega liso até ali (--topo) e o desenho dele aparece
-   aos poucos, logo abaixo. Sem recorte na tela, este degradê não existe. */
+/* No iPhone, com o app instalado, a página começa embaixo da hora (a folga de cima vem zero). Dali
+   para cima o sistema pinta uma cor lisa, a da .faixa-topo-ios, e não deixa desenhar nada. Para ela
+   não parecer um recorte, o fundo começa liso nessa mesma cor (--topo) e o desenho aparece aos poucos. */
 body,
 .fim-de-jogo,
 .boas-vindas {
-  --topo-liso: linear-gradient(var(--topo) env(safe-area-inset-top), transparent calc(env(safe-area-inset-top) * 2.5));
+  --topo-liso: linear-gradient(var(--topo) env(safe-area-inset-top), transparent calc(env(safe-area-inset-top) + 120px));
 }
 body { --topo: var(--destaque); }
-body[data-tela="tela-inicio"] { --topo: var(--fundo); }
-body[data-tela="tela-jogo"] { --topo: var(--madeira-clara); }
+body[data-tela="tela-inicio"],
+body[data-tela="tela-jogo"] { --topo: var(--fundo); }
 .fim-de-jogo,
 .boas-vindas { --topo: var(--fundo); }
 body:has(> :is(.fim-de-jogo, .boas-vindas):not([hidden])) { --topo: var(--fundo); }
@@ -537,22 +538,37 @@ body[data-tela="tela-inicio"] {
   background: var(--topo-liso), var(--fundo) repeating-radial-gradient(circle at 68% 42%, var(--parede) 0 51.4px, var(--fundo) 52px 103.4px, var(--parede) 104px);
 }
 
-/* na partida, a mesa de jogo vista de cima: a borda de madeira em volta da tela e, dentro dela,
-   o feltro. Com recorte ou barra de gestos, a madeira passa por baixo deles e o feltro começa depois (a linha de cima, inteira, logo abaixo da hora) */
+/* na partida, a mesa de jogo vista de cima: a borda de madeira em volta da tela e, dentro dela, o feltro.
+   Em cima a mesa termina logo abaixo da hora, com os cantos redondos e a parede atrás; nos lados e
+   embaixo a madeira sai da tela (e passa por baixo da barra de gestos) */
 body[data-tela="tela-jogo"] {
+  --alto: env(safe-area-inset-top);
+  --ripa-alta: 10px; /* (do contorno de fora até o de dentro) */
+  --beira-c: calc(20px + var(--alto));
+  --beira-b: max(8px, env(safe-area-inset-bottom)); /* (o que a beirada de cima pede sai da madeira de baixo) */
+  --canto-mesa: transparent 24.7px, var(--tinta) 25.2px 27.7px, var(--topo) 28.2px;
   position: relative;
-  background: var(--topo-liso), var(--veios) 0 4px, var(--madeira-clara);
+  background:
+    linear-gradient(var(--topo) var(--alto), transparent 0),
+    radial-gradient(circle at 26px 28px, var(--canto-mesa)) 0 var(--alto) / 26px 28px no-repeat,
+    radial-gradient(circle at 0 28px, var(--canto-mesa)) 100% var(--alto) / 26px 28px no-repeat,
+    linear-gradient(var(--tinta), var(--tinta)) 50% var(--alto) / calc(100% - 52px) 3px no-repeat,
+    var(--ripa) 0 calc(3px + var(--alto)) repeat-x,
+    var(--veios) 0 calc(24px + var(--alto)),
+    var(--madeira-clara);
 }
 body[data-tela="tela-jogo"]::before {
   content: "";
   position: absolute;
   z-index: -1;
   --larga: min(44px, 50vw - 386px); /* (em tela larga, a madeira dos lados engrossa) */
-  inset: max(5px, env(safe-area-inset-top) + 1px) max(4px, var(--beira-d) - 14px, var(--larga)) max(4px, var(--beira-b) - 12px) max(4px, var(--beira-e) - 14px, var(--larga));
+  inset: calc(3px + var(--ripa-alta) + var(--alto)) max(4px, var(--beira-d) - 14px, var(--larga)) max(4px, var(--beira-b) - 12px) max(4px, var(--beira-e) - 14px, var(--larga));
   border: 3px solid var(--tinta);
   border-radius: 24px;
   background: var(--textura-mesa), var(--destaque);
 }
+/* tela baixa: a beirada de cima afina, para a folha não perder espaço */
+@media (max-height: 740px) { body[data-tela="tela-jogo"] { --ripa-alta: 5px; --beira-c: calc(12px + var(--alto)); } }
 
 section {
   height: 100%;
@@ -3474,6 +3490,7 @@ ol.lista-dicas li::before { content: counter(passo); left: 0; top: 0; width: aut
 }
 .caixa-convidar > button.link { align-self: flex-start; }
 .convidar-lista { max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
+.convidar-lista:not(:has(> :nth-child(7))) { max-height: 56vh; } /* (até 6 amigos aparecem inteiros, sem rolar) */
 .lista-amigos.convidar-lista { max-height: none; overflow: visible; }
 :is(.lista-amigos, .convidar-lista) button.convidado { background: var(--calculado); }
 .convidar-online { margin-bottom: 8px; }
